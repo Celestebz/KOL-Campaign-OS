@@ -115,7 +115,7 @@ test('shows platform home links and follower counts in the KOL management table'
   expect(screen.queryByRole('columnheader', { name: '合作平台' })).not.toBeInTheDocument();
   expect(screen.queryByRole('columnheader', { name: '平台账号名' })).not.toBeInTheDocument();
   expect(screen.queryByRole('columnheader', { name: '平台主页链接' })).not.toBeInTheDocument();
-  expect(screen.getByRole('columnheader', { name: 'YouTube近10条数据' })).toBeInTheDocument();
+  expect(screen.queryByRole('columnheader', { name: 'YouTube近10条数据' })).not.toBeInTheDocument();
   expect(screen.queryByRole('columnheader', { name: '近30天平均曝光' })).not.toBeInTheDocument();
   expect(screen.queryByRole('columnheader', { name: '近30天中位曝光' })).not.toBeInTheDocument();
   expect(screen.queryByRole('columnheader', { name: '近30天作品数' })).not.toBeInTheDocument();
@@ -127,10 +127,10 @@ test('shows platform home links and follower counts in the KOL management table'
   expect(screen.getByText('780000')).toBeInTheDocument();
   expect(screen.getByText('120000')).toBeInTheDocument();
   expect(screen.getByText('350000')).toBeInTheDocument();
-  expect(screen.getByText('均曝：42000')).toBeInTheDocument();
-  expect(screen.getByText('中位：38000')).toBeInTheDocument();
-  expect(screen.getByText('作品：6')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '查看详情' })).toBeInTheDocument();
+  expect(screen.queryByText('均曝：42000')).not.toBeInTheDocument();
+  expect(screen.queryByText('中位：38000')).not.toBeInTheDocument();
+  expect(screen.queryByText('作品：6')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '查看详情' })).not.toBeInTheDocument();
 });
 
 async function renderAndClickPull() {

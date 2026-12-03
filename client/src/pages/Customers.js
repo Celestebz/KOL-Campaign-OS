@@ -613,23 +613,6 @@ const Customers = () => {
     );
   };
 
-  const youtubeRecentMetrics = (record) => {
-    const hasSnapshot = [record.avg_views_30d, record.median_views_30d, record.posts_30d]
-      .some((value) => value !== null && value !== undefined);
-    return (
-      <Space direction="vertical" size={2} align="start" style={{ width: '100%' }}>
-        {hasSnapshot ? (
-          <>
-            <span>均曝：{record.avg_views_30d ?? '-'}</span>
-            <span>中位：{record.median_views_30d ?? '-'}</span>
-            <span>作品：{record.posts_30d ?? '-'}</span>
-          </>
-        ) : <span style={{ color: '#999' }}>暂无 YouTube 快照</span>}
-        <Button type="link" size="small" style={{ padding: 0, height: 'auto' }} onClick={() => openDrawer(record)}>查看详情</Button>
-      </Space>
-    );
-  };
-
   const poolCampaign = campaigns.find((campaign) => campaign.id === targetCampaignId) || null;
   const poolHero = poolCampaignProducts.find((item) => (item.product_id || item.product?.id) === selectedProductId) || null;
 
@@ -705,7 +688,6 @@ const Customers = () => {
     { title: 'YouTube', key: 'youtube', width: 130, render: (_, record) => platformLink(record.youtube_url, record.youtube_followers) },
     { title: 'Instagram', key: 'instagram', width: 130, render: (_, record) => platformLink(record.instagram_url, record.instagram_followers) },
     { title: 'TikTok', key: 'tiktok', width: 130, render: (_, record) => platformLink(record.tiktok_url, record.tiktok_followers) },
-    { title: 'YouTube近10条数据', key: 'youtube_recent_metrics', width: 180, render: (_, record) => youtubeRecentMetrics(record) },
     { title: '合作状态', key: 'cooperation_status', width: 125, render: (_, record) => record.cooperation_status === 'do_not_contact' ? <Tag color="red">不建议合作</Tag> : <Tag color="green">可合作</Tag> },
     { title: '识别状态', dataIndex: 'identity_status', key: 'identity_status', width: 180, render: (value) => identityLabel(value) },
     { title: '进行中项目数', dataIndex: 'active_project_count', key: 'active_project_count', width: 125, align: 'right', render: (value) => value || 0 },
