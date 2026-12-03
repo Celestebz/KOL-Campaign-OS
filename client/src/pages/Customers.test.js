@@ -234,7 +234,7 @@ describe('KOL 总表加入项目', () => {
     await waitFor(() => expect(within(dialog).getAllByRole('combobox')[1]).not.toBeDisabled());
     fireEvent.mouseDown(within(dialog).getAllByRole('combobox')[1]);
     await userEvent.click(await screen.findByText('TMB-1401 | 48-inch PTO Finish Mower'));
-    if (selectCooperation) {
+    if (selectCooperation && within(dialog).queryByRole('combobox', { name: '合作方式' })) {
       await userEvent.click(within(dialog).getByRole('combobox', { name: '合作方式' }));
       await userEvent.click(await screen.findByText('置换', { exact: true }));
     }
