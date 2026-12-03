@@ -14,6 +14,12 @@ const CAMPAIGN_PRODUCT_ROLES = new Set(['hero', 'secondary', 'test']);
 const CAMPAIGN_PRODUCT_STATUSES = new Set(['planned', 'active', 'paused', 'completed', 'archived']);
 const MYSQL_SIGNED_INT_MAX = 2147483647;
 
+function duplicateCampaignError(campaign) {
+  return campaign.status === 'archived' || campaign.campaign_type === 'historical_archive'
+    ? '同名项目已归档，请在管理项目中恢复原项目或更换名称'
+    : '已存在同名项目，请使用其他项目名称';
+}
+
 function hasOwn(object, key) {
   return Object.prototype.hasOwnProperty.call(object, key);
 }
@@ -546,9 +552,9 @@ router.post('/', async (req, res) => {
       return res.status(400).json({ success: false, error: '产品/活动名称为必填字段' });
     }
 
-    const existing = await dbOperations.get('SELECT * FROM campaigns WHERE name = ?', [name]);
+    const existing = await dbOperations.get('SELECT * FROM campaigns WHERE name = ?', [name.trim()]);
     if (existing) {
-      return res.json({ success: true, data: existing, message: '产品/活动已存在' });
+      return res.status(409).json({ success: false, error: duplicateCampaignError(existing) });
     }
 
     if (!(await mailboxExists(mailbox_id, requestOwnerId(req)))) {
@@ -624,6 +630,32 @@ router.put('/:id', async (req, res) => {
 
     const updated = await dbOperations.get('SELECT * FROM campaigns WHERE id = ?', [id]);
     res.json({ success: true, data: updated, message: '产品/活动已重命名' });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+router.post('/:id/restore', async (req, res) => {
+  try {
+    const id = parsePathId(req.params.id);
+    if (id === null || id === 1) {
+      return res.status(400).json({ success: false, error: '无效的项目 ID，默认项目不能恢复' });
+    }
+    const campaign = await dbOperations.get('SELECT * FROM campaigns WHERE id = ?', [id]);
+    if (!campaign) return res.status(404).json({ success: false, error: '项目不存在' });
+    if (!['active_project', 'historical_archive'].includes(campaign.campaign_type)) {
+      return res.status(409).json({ success: false, error: '该项目类型不支持恢复' });
+    }
+    await dbOperations.run(
+      `UPDATE campaigns SET campaign_type = 'active_project', status = 'active', updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND (campaign_type = 'historical_archive' OR (campaign_type = 'active_project' AND status = 'archived'))`,
+      [id]
+    );
+    const restored = await dbOperations.get('SELECT * FROM campaigns WHERE id = ?', [id]);
+    if (!restored || restored.status !== 'active' || restored.campaign_type !== 'active_project') {
+      return res.status(409).json({ success: false, error: '项目状态已变化，请刷新后重试' });
+    }
+    res.json({ success: true, data: restored, message: '项目已恢复为进行中' });
   } catch (error) {
     res.status(500).json({ success: false, error: error.message });
   }

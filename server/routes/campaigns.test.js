@@ -408,3 +408,63 @@ test('PUT /campaigns/:id can bind and clear mailbox_id', async () => {
     assert.equal(update.params[7], null, 'explicit null clears the binding');
   });
 });
+test('legacy creation rejects active and archived duplicates without writing', async () => {
+  for (const campaign of [
+    { campaign_type: 'active_project', status: 'active' },
+    { campaign_type: 'active_project', status: 'archived' },
+    { campaign_type: 'historical_archive', status: 'active' }
+  ]) {
+    await withPatchedDb({
+      get: async (sql, params) => { assert.deepEqual(params, ['TSA-0512']); return campaign; },
+      run: async () => assert.fail('duplicate must not write')
+    }, async () => {
+      const response = await callHandler(findHandler(require('./campaigns'), 'post', '/'), {
+        body: { name: ' TSA-0512 ' }
+      });
+      assert.equal(response.statusCode, 409);
+      assert.equal(response.payload.success, false);
+      assert.match(response.payload.error, campaign.status === 'archived' || campaign.campaign_type === 'historical_archive'
+        ? /同名项目已归档/ : /已存在同名项目/);
+    });
+  }
+});
+
+test('restore preserves project identity and only updates campaign state', async () => {
+  const handler = findHandler(require('./campaigns'), 'post', '/:id/restore');
+  for (const campaign_type of ['active_project', 'historical_archive']) {
+    let campaign = { id: 9, name: 'TSA-0512', campaign_type, status: 'archived' };
+    const writes = [];
+    await withPatchedDb({
+      get: async () => campaign,
+      run: async (sql, params) => {
+        assert.match(sql, /^UPDATE campaigns/);
+        assert.deepEqual(params, [9]);
+        writes.push(sql);
+        campaign = { ...campaign, campaign_type: 'active_project', status: 'active' };
+        return { changes: 1 };
+      }
+    }, async () => {
+      const response = await callHandler(handler, { params: { id: '9' } });
+      assert.equal(response.statusCode, 200);
+      assert.equal(response.payload.data.id, 9);
+      assert.equal(response.payload.data.status, 'active');
+      assert.equal(response.payload.data.campaign_type, 'active_project');
+      assert.equal(writes.length, 1);
+    });
+  }
+});
+
+test('restore rejects invalid, missing, default and unsupported projects', async () => {
+  const handler = findHandler(require('./campaigns'), 'post', '/:id/restore');
+  await withPatchedDb({
+    get: async () => assert.fail('invalid id must not query'),
+    run: async () => assert.fail('invalid restore must not write')
+  }, async () => {
+    for (const id of ['bad', '0', '1']) assert.equal((await callHandler(handler, { params: { id } })).statusCode, 400);
+  });
+  for (const [campaign, status] of [[null, 404], [{ campaign_type: 'system_default' }, 409]]) {
+    await withPatchedDb({ get: async () => campaign, run: async () => assert.fail('must not write') }, async () => {
+      assert.equal((await callHandler(handler, { params: { id: '9' } })).statusCode, status);
+    });
+  }
+});

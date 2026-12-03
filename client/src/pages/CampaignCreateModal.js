@@ -50,6 +50,10 @@ const CampaignCreateModal = ({ open, onCancel, onCreated, createAndContinue = fa
         mailbox_id: values.mailbox_id || null
       });
       const campaign = campaignResponse.data.data;
+      if (!campaignResponse.data.success || !campaign?.id
+        || campaign.status !== 'active' || campaign.campaign_type !== 'active_project') {
+        throw new Error('项目未成功创建为进行中项目，请刷新管理项目核对');
+      }
 
       try {
         await axios.post(`/api/campaigns/${campaign.id}/products`, {
@@ -68,7 +72,7 @@ const CampaignCreateModal = ({ open, onCancel, onCreated, createAndContinue = fa
       form.resetFields();
       await onCreated?.(campaign);
     } catch (error) {
-      message.error(error.response?.data?.error || '创建项目失败');
+      message.error(error.response?.data?.error || error.message || '创建项目失败');
     } finally {
       setSubmitting(false);
     }

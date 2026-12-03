@@ -22,6 +22,7 @@ const CampaignManageModal = ({ open, onCancel, onChanged }) => {
   const [mailboxes, setMailboxes] = useState([]);
   const [scope, setScope] = useState('active');
   const [archivingId, setArchivingId] = useState(null);
+  const [restoringId, setRestoringId] = useState(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -135,6 +136,20 @@ const CampaignManageModal = ({ open, onCancel, onChanged }) => {
     }
   };
 
+  const restoreProject = async (campaign) => {
+    setRestoringId(campaign.id);
+    try {
+      await axios.post(`/api/campaigns/${campaign.id}/restore`);
+      message.success('项目已恢复为进行中，历史数据已保留');
+      await loadData();
+      await onChanged?.();
+    } catch (error) {
+      message.error(error.response?.data?.error || '恢复项目失败');
+    } finally {
+      setRestoringId(null);
+    }
+  };
+
   const columns = [
     { title: '项目名称', dataIndex: 'name', key: 'name' },
     { title: '品牌', dataIndex: 'brand', key: 'brand', render: (value) => value || '-' },
@@ -155,7 +170,13 @@ const CampaignManageModal = ({ open, onCancel, onChanged }) => {
       render: (_, record) => {
         const archived = record.status === 'archived' || record.campaign_type === 'historical_archive';
         return archived ? (
-          <Button type="link" onClick={() => openEditor(record)}>查看</Button>
+          <Space size={0}>
+            <Button type="link" onClick={() => openEditor(record)}>查看</Button>
+            <Popconfirm title="恢复为进行中项目？" description="将保留原项目的达人、邮件和产品关联。"
+              okText="恢复" cancelText="取消" onConfirm={() => restoreProject(record)}>
+              <Button type="link" loading={restoringId === record.id}>恢复</Button>
+            </Popconfirm>
+          </Space>
         ) : (
           <Space size={0}>
             <Button type="link" icon={<EditOutlined />} onClick={() => openEditor(record)}>编辑</Button>
