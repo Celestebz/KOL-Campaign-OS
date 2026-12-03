@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Card, Checkbox, Collapse, Descriptions, Drawer, Empty, Form, Input, message, Modal, Popconfirm, Select, Space, Spin, Statistic, Table, Tabs, Tag, Upload } from 'antd';
+import { Alert, Button, Card, Checkbox, Collapse, Descriptions, Drawer, Empty, Form, Input, InputNumber, message, Modal, Popconfirm, Select, Space, Spin, Statistic, Table, Tabs, Tag, Upload } from 'antd';
 import {
   CloudDownloadOutlined,
   CloudUploadOutlined,
@@ -98,6 +98,9 @@ const Customers = () => {
   const [poolPlatforms, setPoolPlatforms] = useState([]);
   const [addToPool, setAddToPool] = useState(false);
   const [projectStage, setProjectStage] = useState('pending_shipping');
+  const [projectCooperationType, setProjectCooperationType] = useState(null);
+  const [projectFee, setProjectFee] = useState(null);
+  const [projectCurrency, setProjectCurrency] = useState(null);
   const [poolNotes, setPoolNotes] = useState('');
   const [poolCampaignProducts, setPoolCampaignProducts] = useState([]);
   const [selectedProductId, setSelectedProductId] = useState(null);
@@ -253,6 +256,9 @@ const Customers = () => {
     setTargetCampaignId(null);
     setPoolPlatforms([]);
     setProjectStage('pending_shipping');
+    setProjectCooperationType(null);
+    setProjectFee(null);
+    setProjectCurrency(null);
     setPoolNotes('');
     productRequest.current += 1;
     setPoolCampaignProducts([]);
@@ -347,6 +353,10 @@ const Customers = () => {
       message.warning('请选择产品/SKU');
       return;
     }
+    if (!addToPool && !projectCooperationType) return message.warning('请选择合作方式');
+    if (!addToPool && projectCooperationType === 'paid_product' && projectFee != null && !projectCurrency) {
+      return message.warning('填写合作金额时请选择币种');
+    }
     setAddingToProject(true);
     try {
       const results = await Promise.all(projectCustomerIds.map((customerId) => (
@@ -354,7 +364,12 @@ const Customers = () => {
           campaign_id: campaignId,
           product_id: productId,
           cooperation_platforms: poolPlatforms,
-          ...(!addToPool ? { project_status: projectStage } : {}),
+          ...(!addToPool ? {
+            project_status: projectStage,
+            cooperation_type: projectCooperationType,
+            final_fee: projectCooperationType === 'paid_product' ? projectFee : null,
+            currency: projectCooperationType === 'paid_product' ? projectCurrency : null
+          } : {}),
           notes: poolNotes
         })
           .then((res) => res.data)
@@ -1031,6 +1046,21 @@ const Customers = () => {
           {!addToPool && <div>
             <div style={{ marginBottom: 4 }}>合作阶段（必选）</div>
             <Select value={projectStage} onChange={setProjectStage} options={COOPERATION_STAGE_OPTIONS} style={{ width: '100%' }} />
+          </div>}
+          {!addToPool && <div>
+            <div style={{ marginBottom: 4 }}>合作方式（必选）</div>
+            <Select aria-label="合作方式" placeholder="请选择合作方式" value={projectCooperationType}
+              onChange={(value) => { setProjectCooperationType(value); setProjectFee(null); setProjectCurrency(null); }}
+              options={[{ value: 'product_exchange', label: '置换' }, { value: 'paid_product', label: '付费' }]}
+              style={{ width: '100%' }} />
+          </div>}
+          {!addToPool && projectCooperationType === 'paid_product' && <div>
+            <div style={{ marginBottom: 4 }}>合作金额与币种（可选，每位 KOL）</div>
+            <Space>
+              <InputNumber aria-label="合作金额" placeholder="合作金额" min={0} max={999999999999.99} precision={2} value={projectFee} onChange={setProjectFee} />
+              <Select aria-label="合作币种" placeholder="币种" allowClear value={projectCurrency} onChange={setProjectCurrency}
+                style={{ width: 110 }} options={['USD', 'CNY', 'EUR', 'GBP', 'CAD', 'AUD', 'JPY'].map((value) => ({ value, label: value }))} />
+            </Space>
           </div>}
           <div>
             <div style={{ marginBottom: 4 }}>合作平台（可选）</div>

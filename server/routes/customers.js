@@ -913,6 +913,27 @@ router.post('/', async (req, res) => {
 
 function addCustomerToCampaign(confirmImmediately = false) {
   return async (req, res) => {
+    const cooperationType = req.body.cooperation_type;
+    let finalFee = null;
+    let currency = null;
+    if (confirmImmediately) {
+      if (!['product_exchange', 'paid_product'].includes(cooperationType)) {
+        return res.status(400).json({ success: false, error: '请选择合作方式：置换或付费' });
+      }
+      if (cooperationType === 'paid_product') {
+        const rawFee = req.body.final_fee;
+        currency = req.body.currency || null;
+        if (currency !== null && !['USD', 'CNY', 'EUR', 'GBP', 'CAD', 'AUD', 'JPY'].includes(currency)) {
+          return res.status(400).json({ success: false, error: '请选择有效币种' });
+        }
+        if (rawFee !== undefined && rawFee !== null && rawFee !== '') {
+          if (!['number', 'string'].includes(typeof rawFee) || !/^\d{1,12}(\.\d{1,2})?$/.test(String(rawFee)) || !currency) {
+            return res.status(400).json({ success: false, error: '合作金额须为非负数、最多两位小数，并选择币种' });
+          }
+          finalFee = String(rawFee);
+        }
+      }
+    }
     const projectStatus = req.body.project_status || 'pending_shipping';
     const allowedStages = new Set(['pending_shipping', 'shipped', 'pending_publish', 'partially_published', 'completed']);
     if (confirmImmediately && !allowedStages.has(projectStatus)) {
@@ -942,8 +963,9 @@ function addCustomerToCampaign(confirmImmediately = false) {
       if (!alreadyConfirmed) {
         await dbOperations.run(
           `UPDATE campaign_kols SET pipeline_stage = 'confirmed', project_status = ?,
+           cooperation_type = ?, final_fee = ?, currency = ?,
            outreach_status = 'confirmed', confirmed_at = CURRENT_TIMESTAMP, sync_status = 'sync_pending',
-           updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [projectStatus, row.id]
+           updated_at = CURRENT_TIMESTAMP WHERE id = ?`, [projectStatus, cooperationType, finalFee, currency, row.id]
         );
         await dbOperations.run(
           "UPDATE customers SET sync_status = 'sync_pending', updated_at = CURRENT_TIMESTAMP WHERE id = ?", [Number(req.params.id)]

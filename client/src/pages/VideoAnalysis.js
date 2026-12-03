@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { cooperationCost } from './cooperationCost';
 import {
   Button,
   Card,
@@ -286,6 +287,7 @@ const VideoAnalysis = () => {
   };
 
   const columns = [
+    { title: '合作费用', dataIndex: 'cooperation_price', width: 140, render: (_, record) => cooperationCost(record) },
     {
       title: '平台',
       dataIndex: 'platform',
@@ -515,8 +517,8 @@ const VideoAnalysis = () => {
             <div><strong>评论数：</strong>{detailVideo.comment_count ?? '-'}</div>
             <div><strong>曝光口径：</strong>{detailVideo.exposure_metric_type || '-'}</div>
             <div><strong>数据完整性：</strong>{detailVideo.data_quality_note || '-'}</div>
-            <div><strong>合作方式：</strong>{detailVideo.cooperation_type === 'product_exchange' ? '产品置换' : detailVideo.cooperation_type === 'paid_product' ? '付费＋产品' : detailVideo.cooperation_type === 'other' ? '其他' : '-'}</div>
-            <div><strong>合作费用：</strong>{detailVideo.cooperation_type === 'product_exchange' ? '现金 0' : detailVideo.collaboration_fee ? `${detailVideo.collaboration_fee} ${detailVideo.collaboration_currency || ''}` : detailVideo.cooperation_price || '-'}</div>
+            <div><strong>合作方式：</strong>{detailVideo.cooperation_type === 'product_exchange' ? '产品置换' : detailVideo.cooperation_type === 'paid_product' ? '付费' : detailVideo.cooperation_type === 'other' ? '其他' : '-'}</div>
+            <div><strong>合作费用：</strong>{cooperationCost(detailVideo)}</div>
             <div><strong>跟进人：</strong>{detailVideo.collaboration_owner || '-'}</div>
             <div><strong>项目备注：</strong>{detailVideo.collaboration_notes || detailVideo.notes || '-'}</div>
             <div><strong>分析场景：</strong>{detailVideo.ai_scene_label || '未分析'}</div>

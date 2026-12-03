@@ -226,7 +226,7 @@ describe('KOL 总表加入项目', () => {
     expect(await screen.findByText('加入项目（1 个 KOL）')).toBeInTheDocument();
   }
 
-  async function selectTmbCampaign() {
+  async function selectTmbCampaign(selectCooperation = true) {
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(within(dialog).getAllByRole('combobox')[0]);
     await userEvent.click(await screen.findByText('TMB-1401｜Finishing Mower'));
@@ -234,7 +234,34 @@ describe('KOL 总表加入项目', () => {
     await waitFor(() => expect(within(dialog).getAllByRole('combobox')[1]).not.toBeDisabled());
     fireEvent.mouseDown(within(dialog).getAllByRole('combobox')[1]);
     await userEvent.click(await screen.findByText('TMB-1401 | 48-inch PTO Finish Mower'));
+    if (selectCooperation) {
+      await userEvent.click(within(dialog).getByRole('combobox', { name: '合作方式' }));
+      await userEvent.click(await screen.findByText('置换', { exact: true }));
+    }
   }
+
+  test('加入项目必须明确选择合作方式，付费金额和币种提交到对应项目', async () => {
+    mockWithCampaigns();
+    axios.post.mockResolvedValue({ data: { success: true, data: { id: 501 } } });
+    await openPoolModalForAlice();
+    await selectTmbCampaign(false);
+    const dialog = screen.getByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: '加入项目' }));
+    expect(message.warning).toHaveBeenCalledWith('请选择合作方式');
+    expect(axios.post).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole('combobox', { name: '合作方式' }));
+    await userEvent.click(await screen.findByText('付费', { exact: true }));
+    fireEvent.change(within(dialog).getByRole('spinbutton', { name: '合作金额' }), { target: { value: '200.50' } });
+    await userEvent.click(within(dialog).getByRole('button', { name: '加入项目' }));
+    expect(message.warning).toHaveBeenCalledWith('填写合作金额时请选择币种');
+    expect(axios.post).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole('combobox', { name: '合作币种' }));
+    await userEvent.click((await screen.findAllByText('USD', { exact: true })).pop());
+    await userEvent.click(within(dialog).getByRole('button', { name: '加入项目' }));
+    await waitFor(() => expect(axios.post).toHaveBeenCalledWith('/api/customers/11/projects', expect.objectContaining({
+      cooperation_type: 'paid_product', final_fee: 200.5, currency: 'USD'
+    })));
+  });
 
   test('行内按钮打开弹窗，选择项目后显示 SKU、产品名称与项目周期', async () => {
     mockWithCampaigns();

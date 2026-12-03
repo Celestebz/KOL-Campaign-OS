@@ -192,7 +192,7 @@ async function runCandidatePool({
 
   try {
     const handler = findRouteHandler(customersRoute, 'post', confirmImmediately ? '/:id/projects' : '/:id/candidate-pool');
-    const response = await invoke(handler, { body, params: { id: String(customerId) } });
+    const response = await invoke(handler, { body: { ...(confirmImmediately ? { cooperation_type: 'product_exchange' } : {}), ...body }, params: { id: String(customerId) } });
     return { response, writes, createdRow, syncCalls, productCalls };
   } finally {
     dbOperations.get = originalGet;
@@ -283,6 +283,34 @@ test('projects confirms a new KOL and synchronizes cooperation tracking', async 
   assert.ok(confirmation.sql.includes('confirmed_at = CURRENT_TIMESTAMP'));
   assert.equal(confirmation.params[0], 'pending_shipping');
   assert.deepEqual(syncCalls, [501]);
+});
+
+test('projects requires explicit cooperation type and validates paid cost before any writes', async () => {
+  for (const fields of [
+    { cooperation_type: undefined }, { cooperation_type: 'other' },
+    { cooperation_type: 'paid_product', final_fee: -1, currency: 'USD' },
+    { cooperation_type: 'paid_product', final_fee: '1.234', currency: 'USD' },
+    { cooperation_type: 'paid_product', final_fee: 200 },
+    { cooperation_type: 'paid_product', final_fee: 200, currency: 'INVALID' }
+  ]) {
+    const { response, writes } = await runCandidatePool({ confirmImmediately: true, body: { campaign_id: 2, ...fields } });
+    assert.equal(response.statusCode, 400);
+    assert.equal(writes.length, 0);
+  }
+});
+
+test('projects persists paid and exchange terms on the project relationship', async () => {
+  for (const [fields, expected] of [
+    [{ cooperation_type: 'paid_product', final_fee: '200.50', currency: 'USD' }, ['paid_product', '200.50', 'USD']],
+    [{ cooperation_type: 'paid_product' }, ['paid_product', null, null]],
+    [{ cooperation_type: 'product_exchange', final_fee: 200, currency: 'USD' }, ['product_exchange', null, null]]
+  ]) {
+    const { response, writes } = await runCandidatePool({ confirmImmediately: true, body: { campaign_id: 2, ...fields } });
+    assert.equal(response.statusCode, 200);
+    const update = writes.find(w => w.sql.includes("pipeline_stage = 'confirmed'"));
+    assert.deepEqual(update.params.slice(1, 4), expected);
+    assert.match(update.sql, /cooperation_type = \?, final_fee = \?, currency = \?/);
+  }
 });
 
 test('projects promotes existing candidates without creating duplicates', async () => {
