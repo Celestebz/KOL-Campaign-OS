@@ -5,6 +5,14 @@ description: Connect to and operate KOL Campaign OS for campaign strategy, one-p
 
 # KOL Campaign OS Agent
 
+## External Agent YouTube data (including Feishu-only discovery)
+
+When the user wants YouTube discovery with external Agent analysis and a
+Feishu destination, read [references/youtube-data.md](references/youtube-data.md).
+Use the read-only Maton data endpoints; no internal AI, Strategy or OS
+candidate intake is needed. The discovery-request workflow below applies
+when the user wants the OS discovery console and Raw-candidate destination.
+
 ## Connect
 
 Use app HTTP APIs only. Never access MySQL directly.
