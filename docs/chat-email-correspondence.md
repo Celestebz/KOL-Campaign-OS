@@ -47,6 +47,9 @@ JSON
 
 ```sh
 node --test server/services/emailCorrespondenceReader.test.js
+node --test server/services/emailCorrespondenceReader.protocol.test.js
 ```
 
 测试使用内存中的假 IMAP 和数据库，不连接本地或生产邮箱，不修改业务数据。上线后仍需用真实提供商验证授权、文件夹发现与已读状态。
+
+protocol 测试还会在本机 127.0.0.1 随机端口启动合成 IMAP 服务，通过真实 ImapFlow 执行 TCP 命令及解析响应，覆盖地址搜索被拒绝、空结果回退、411 封稀疏 UID 分批读取、乱序响应、双向正文解析、FETCH 丢行与只读命令校验。地址搜索返回零条且文件夹非空时，也会回退到信封扫描。测试不使用真实邮箱凭证或真实邮件，不代表已完成阿里云接口验收。

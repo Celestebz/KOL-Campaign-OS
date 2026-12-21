@@ -116,7 +116,8 @@ async function readCorrespondence({ client, mailbox, request }) {
       try { uids = await client.search(search, { uid: true }); } catch { uids = false; }
       // Some providers reject address/OR searches. Scan envelopes in the requested
       // date range instead; do not trust unsupported HEADER searches returning [].
-      const envelopeScan = !Array.isArray(uids);
+      const envelopeScan = !Array.isArray(uids) ||
+        (uids.length === 0 && coverage.mailboxMessageCount !== 0);
       if (envelopeScan) {
         coverage.searchStrategy = 'envelope-scan';
         const dateSearch = { all: true };
