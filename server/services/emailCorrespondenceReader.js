@@ -16,10 +16,11 @@ function address(value) {
 }
 function validateRequest(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input) ||
-      Object.keys(input).some(key => !['peer', 'since', 'until', 'offset', 'limit'].includes(key))) {
+      Object.keys(input).some(key => !['peer', 'since', 'until', 'offset', 'limit', 'source'].includes(key))) {
     throw new QueryError('INVALID_REQUEST');
   }
-  const result = { peer: address(input.peer), offset: input.offset ?? 0, limit: input.limit ?? 50 };
+  const result = { peer: address(input.peer), offset: input.offset ?? 0, limit: input.limit ?? 50, source: input.source ?? 'all' };
+  if (!['all', 'imap'].includes(result.source)) throw new QueryError('INVALID_SOURCE');
   for (const key of ['since', 'until']) {
     if (input[key] === undefined) continue;
     if (typeof input[key] !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(input[key]) ||
@@ -101,10 +102,13 @@ async function readCorrespondence({ client, mailbox, request }) {
     // Drafts are proposals, not sent cooperation agreements.
     if (folder.specialUse === '\\Drafts') continue;
     if (folder.specialUse === '\\Sent' || /(^|[/.[\]])(sent|sent items|sent mail|已发送|已发送邮件)$/i.test(folder.path)) sentFound = true;
-    const coverage = { path: folder.path, status: 'ok', matched: 0 };
+    const coverage = { path: folder.path, status: 'ok', matched: 0, scanned: 0,
+      peerAsSender: 0, peerAsRecipient: 0, oldestInternalDate: null, newestInternalDate: null };
     result.folders.push(coverage);
     try {
       await client.mailboxOpen(folder.path, { readOnly: true });
+      if (!client.mailbox) throw new Error('Mailbox not open');
+      coverage.mailboxMessageCount = Number.isFinite(Number(client.mailbox.exists)) ? Number(client.mailbox.exists) : null;
       const search = { or: [{ from: query.peer }, { to: query.peer }, { cc: query.peer }, { bcc: query.peer }] };
       if (query.since) search.since = new Date(`${query.since}T00:00:00Z`);
       if (query.until) search.before = new Date(Date.parse(`${query.until}T00:00:00Z`) + 86400000);
@@ -121,6 +125,9 @@ async function readCorrespondence({ client, mailbox, request }) {
         uids = await client.search(dateSearch, { uid: true });
       } else coverage.searchStrategy = 'address-search';
       if (!Array.isArray(uids)) throw new Error('Search failed');
+      coverage.searchResultCount = uids.length;
+      const requestedUids = new Set(uids);
+      const fetchedUids = new Set();
       if (envelopeScan) {
         scanned += uids.length;
         if (uids.length > 20000 || scanned > 50000) throw new QueryError('TOO_MANY_MESSAGES_USE_DATE_RANGE');
@@ -130,6 +137,17 @@ async function readCorrespondence({ client, mailbox, request }) {
         for await (const message of client.fetch(uids.slice(start, start + 100), {
           uid: true, envelope: true, internalDate: true
         }, { uid: true })) {
+          if (!requestedUids.has(message.uid) || fetchedUids.has(message.uid)) continue;
+          fetchedUids.add(message.uid);
+          coverage.scanned++;
+          const stamp = message.internalDate ? new Date(message.internalDate).getTime() : NaN;
+          if (Number.isFinite(stamp)) {
+            const iso = new Date(stamp).toISOString();
+            if (!coverage.oldestInternalDate || iso < coverage.oldestInternalDate) coverage.oldestInternalDate = iso;
+            if (!coverage.newestInternalDate || iso > coverage.newestInternalDate) coverage.newestInternalDate = iso;
+          }
+          if (addresses(message.envelope?.from).includes(query.peer)) coverage.peerAsSender++;
+          if (addresses([...(message.envelope?.to || []), ...(message.envelope?.cc || []), ...(message.envelope?.bcc || [])]).includes(query.peer)) coverage.peerAsRecipient++;
           const flow = direction(message.envelope, mailbox, query.peer);
           if (!flow) continue;
           if (query.since || query.until) {
@@ -143,6 +161,16 @@ async function readCorrespondence({ client, mailbox, request }) {
           candidates.push({ folder: folder.path, uidValidity: String(client.mailbox.uidValidity),
             uid: message.uid, envelope: message.envelope, internalDate: message.internalDate, direction: flow });
         }
+      }
+      if (fetchedUids.size !== requestedUids.size) {
+        coverage.status = 'partial';
+        result.warnings.push({ code: 'FETCH_INCOMPLETE', folder: folder.path,
+          requested: requestedUids.size, fetched: fetchedUids.size });
+      }
+      if (envelopeScan && !query.since && !query.until && coverage.mailboxMessageCount !== null &&
+          coverage.mailboxMessageCount !== requestedUids.size) {
+        coverage.status = 'partial';
+        result.warnings.push({ code: 'SEARCH_COUNT_MISMATCH', folder: folder.path });
       }
     } catch (error) {
       if (error instanceof QueryError) throw error;

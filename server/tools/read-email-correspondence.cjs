@@ -92,7 +92,7 @@ async function main() {
   const request = await readInput(process.stdin);
   require('dotenv').config({ path: '/etc/kol-campaign-os/kol-campaign-os.env' });
   const settings = await loadMailbox(Number(owner), mailbox);
-  const archive = await loadArchive(Number(owner), settings.id, mailbox, request);
+  const archive = request.source === 'imap' ? null : await loadArchive(Number(owner), settings.id, mailbox, request);
   if (!settings.imap_host || !settings.password || ![true, 1].includes(settings.imap_secure)) throw new QueryError('SECURE_IMAP_REQUIRED');
   const { ImapFlow } = require('imapflow');
   const client = new ImapFlow({
@@ -112,16 +112,19 @@ async function main() {
     const data = await readCorrespondence({ client, mailbox, request });
     // Keep archive evidence separately: records may survive deletion from IMAP.
     // Both sources use the same offset/limit; nextOffset covers either source.
-    data.applicationArchive = archive;
+    data.source = request.source;
     data.liveTotal = data.total;
-    data.nextOffset = data.nextOffset ?? archive.nextOffset;
-    data.complete = data.complete && archive.nextOffset === null &&
-      archive.messages.every(message => !message.bodyUnavailable && !message.bodyTruncated);
-    for (const message of archive.messages) {
-      const normalized = String(message.messageId || '').replace(/[<>]/g, '').trim();
-      const duplicate = normalized && data.messages.find(live =>
-        String(live.messageId || '').replace(/[<>]/g, '').trim() === normalized && live.direction === message.direction);
-      if (duplicate) message.duplicateOfLiveEvidence = duplicate.evidenceId;
+    if (archive) {
+      data.applicationArchive = archive;
+      data.nextOffset = data.nextOffset ?? archive.nextOffset;
+      data.complete = data.complete && archive.nextOffset === null &&
+        archive.messages.every(message => !message.bodyUnavailable && !message.bodyTruncated);
+      for (const message of archive.messages) {
+        const normalized = String(message.messageId || '').replace(/[<>]/g, '').trim();
+        const duplicate = normalized && data.messages.find(live =>
+          String(live.messageId || '').replace(/[<>]/g, '').trim() === normalized && live.direction === message.direction);
+        if (duplicate) message.duplicateOfLiveEvidence = duplicate.evidenceId;
+      }
     }
     process.stdout.write(JSON.stringify({ ok: true, data }) + '\n');
   } finally {

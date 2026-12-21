@@ -26,7 +26,7 @@ function fakeClient() {
     async mailboxOpen(path, options) {
       assert.deepEqual(options, { readOnly: true });
       calls.push(['open', path]);
-      this.mailbox = { path, uidValidity: 10n };
+      this.mailbox = { path, uidValidity: 10n, exists: records[path].length };
     },
     async search(query, options) {
       calls.push(['search', query, options]);
@@ -55,6 +55,8 @@ function fakeClient() {
 
 test('input is bounded, validates dates/pages, and cannot override operator scope', async () => {
   assert.equal(validateRequest({ peer: peer.toUpperCase() }).peer, peer);
+  assert.equal(validateRequest({ peer, source: 'imap' }).source, 'imap');
+  assert.throws(() => validateRequest({ peer, source: 'smtp' }), { code: 'INVALID_SOURCE' });
   for (const input of [null, [], { peer, mailbox }, { peer, ownerUserId: 1 }, { peer: 'a\r\nb@x.com' },
     { peer, since: '2026-02-30' }, { peer, since: '2026-02-02', until: '2026-01-01' },
     { peer, limit: 101 }, { peer, offset: -1 }, { peer, limit: '2' }]) {
@@ -121,6 +123,9 @@ test('retrieves both directions with exact addresses, deduplication and evidence
   assert.deepEqual(result.messages.map(item => item.direction), ['inbound', 'outbound']);
   assert.deepEqual(result.messages.map(item => item.body), ['Hello', 'Hello']);
   assert.equal(result.messages[0].locations.length, 2);
+  assert.equal(result.folders[0].scanned, 3);
+  assert.equal(result.folders[0].peerAsSender, 2);
+  assert.equal(result.folders[0].oldestInternalDate, '2026-01-02T12:00:00.000Z');
   assert.ok(result.messages[0].evidenceId);
   assert.equal(client.calls.some(call => call[1] === 'Drafts'), false);
   for (const call of client.calls.filter(call => call[0] === 'fetchOne' && call[2].bodyParts)) {
@@ -215,6 +220,27 @@ test('provider address search rejection falls back to bounded envelope scans', a
   assert.equal(dated.total, 0);
   client.search = async query => query.or ? false : new Array(20001).fill(1);
   await assert.rejects(readCorrespondence({ client, mailbox, request: { peer } }), { code: 'TOO_MANY_MESSAGES_USE_DATE_RANGE' });
+});
+
+test('missing FETCH results are reported instead of claiming a complete zero match', async () => {
+  const client = fakeClient();
+  client.fetch = async function*() {};
+  const result = await readCorrespondence({ client, mailbox, request: { peer, source: 'imap' } });
+  assert.equal(result.total, 0);
+  assert.equal(result.complete, false);
+  assert.equal(result.folders[0].searchResultCount, 3);
+  assert.equal(result.folders[0].scanned, 0);
+  assert.ok(result.warnings.some(item => item.code === 'FETCH_INCOMPLETE'));
+});
+
+test('all-mail search count differing from EXAMINE count is explicit', async () => {
+  const client = fakeClient();
+  client.search = async () => [];
+  const search = client.search;
+  client.search = async query => query.or ? false : search();
+  const result = await readCorrespondence({ client, mailbox, request: { peer } });
+  assert.equal(result.complete, false);
+  assert.ok(result.warnings.some(item => item.code === 'SEARCH_COUNT_MISMATCH'));
 });
 
 test('real ImapFlow uses EXAMINE and BODY.PEEK, with no mail mutation commands', { timeout: 15000 }, async t => {

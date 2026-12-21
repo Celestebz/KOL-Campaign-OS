@@ -23,6 +23,10 @@ ssh -i /path/to/key codexdiag@59.110.45.218 'sudo -n -u kolapp /usr/local/bin/ko
 JSON
 ```
 
+只读取 IMAP 原件、不检索业务归档时，增加 `"source":"imap"`。默认 source=all 保持兼容。source=imap 仍需只读读取当前邮箱的授权配置，但不查询 email_replies/email_records，也不返回 applicationArchive。
+
+每个文件夹返回 mailboxMessageCount（EXAMINE 报告封数）、searchResultCount、scanned（实际返回的不同 UID 数）、扫描所得最早/最晚 INTERNALDATE、对方作为发件人/收件人的数量。UID 搜索与 FETCH 数量不符时返回 FETCH_INCOMPLETE；全量信封扫描的搜索数与 EXAMINE 封数不符时返回 SEARCH_COUNT_MISMATCH。二者都会令 complete=false，不能将零匹配当成“没有邮件”。这些指标只能证明服务商当前开放的 IMAP 范围，不证明与网页全部历史一致。日期范围描述的是扫描到的邮件，不是配置项的值。
+
 可选字段 `since`、`until` 格式为 YYYY-MM-DD，until 含当天。日期按 IMAP INTERNALDATE（投递/导入日期）过滤，邮件显示与排序使用邮件 Date；两者可能不同。省略日期搜索所有可读历史。limit 为 1–100，默认 50；offset 为 0–10000，默认 0。正文每封最多读取 128 KiB 编码文本、返回 40000 字符；不下载附件。单次运行最长 180 秒（外层 210 秒硬截止），搜索每文件夹超过 2000 条或总候选超过 5000 条时返回 TOO_MANY_MATCHES，需缩小日期范围。没有任何临时文件或邮件缓存写入。
 
 仅选择 IMAP EXAMINE 只读模式，ImapFlow 的 FETCH 使用 BODY.PEEK；不设置标记、不移动删除邮件、不记录同步游标。查询在单独会话中进行，不启动现有收信、分类、AI 或发送任务。数据库仅开启只读事务并 SELECT 邮箱配置及当前 owner、mailbox、对方完整地址匹配的历史归档，然后关闭连接。归档每页最多读取 100 封，每封正文最多 40001 字符用于截断判断，不返回配置密钥。
