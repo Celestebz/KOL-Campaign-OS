@@ -1,0 +1,3 @@
+# Install with visudo after the root-owned launcher has been reviewed and installed.
+# Empty argument list is intentional: callers cannot override owner or mailbox.
+codexdiag ALL=(kolapp) NOPASSWD: /usr/local/bin/kol-read-email-correspondence ""

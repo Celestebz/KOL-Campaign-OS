@@ -1,0 +1,9 @@
+#!/bin/sh
+# Install as /usr/local/bin/kol-read-email-correspondence, root:root 0755.
+# Replace OWNER_ID with the verified owner_user_id of this mailbox before installation.
+set -eu
+[ "$#" -eq 0 ] || exit 64
+cd /opt/kol-campaign-os/current
+exec /usr/bin/env -i PATH=/usr/bin:/bin NODE_ENV=production \
+  /usr/bin/timeout --signal=TERM --kill-after=5s 210s \
+  /usr/bin/node server/tools/read-email-correspondence.cjs OWNER_ID marketing@bilthardusa.com
