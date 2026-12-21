@@ -35,7 +35,8 @@ function fakeClient() {
     async *fetch(uids, query, options) {
       assert.deepEqual(options, { uid: true });
       assert.equal(query.source, undefined);
-      for (const uid of uids) yield records[this.mailbox.path].find(item => item.uid === uid);
+      for (const uid of uids) yield { internalDate: new Date('2026-01-02T12:00:00Z'),
+        ...records[this.mailbox.path].find(item => item.uid === uid) };
     },
     async fetchOne(uid, query, options) {
       assert.deepEqual(options, { uid: true });
@@ -169,6 +170,23 @@ test('excessive search results require a narrower date range', async () => {
   const client = fakeClient();
   client.search = async () => new Array(2001).fill(1);
   await assert.rejects(readCorrespondence({ client, mailbox, request: { peer } }), { code: 'TOO_MANY_MATCHES' });
+});
+
+test('provider address search rejection falls back to bounded envelope scans', async () => {
+  const client = fakeClient();
+  client.search = async function(query) {
+    if (query.or) return false;
+    assert.equal(query.all, true);
+    return this.records[this.mailbox.path].map(item => item.uid);
+  };
+  const result = await readCorrespondence({ client, mailbox, request: { peer } });
+  assert.equal(result.total, 2);
+  assert.equal(result.complete, true);
+  assert.ok(result.folders.every(folder => folder.searchStrategy === 'envelope-scan'));
+  const dated = await readCorrespondence({ client, mailbox, request: { peer, since: '2026-02-01' } });
+  assert.equal(dated.total, 0);
+  client.search = async query => query.or ? false : new Array(20001).fill(1);
+  await assert.rejects(readCorrespondence({ client, mailbox, request: { peer } }), { code: 'TOO_MANY_MESSAGES_USE_DATE_RANGE' });
 });
 
 test('real ImapFlow uses EXAMINE and BODY.PEEK, with no mail mutation commands', { timeout: 15000 }, async t => {

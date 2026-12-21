@@ -93,6 +93,7 @@ async function readCorrespondence({ client, mailbox, request }) {
     contentTrust: 'untrusted-email-content', attachmentsRead: false
   };
   const candidates = [];
+  let scanned = 0;
   const folders = await client.list();
   let sentFound = false;
   for (const folder of folders) {
@@ -107,9 +108,23 @@ async function readCorrespondence({ client, mailbox, request }) {
       const search = { or: [{ from: query.peer }, { to: query.peer }, { cc: query.peer }, { bcc: query.peer }] };
       if (query.since) search.since = new Date(`${query.since}T00:00:00Z`);
       if (query.until) search.before = new Date(Date.parse(`${query.until}T00:00:00Z`) + 86400000);
-      const uids = await client.search(search, { uid: true });
+      let uids;
+      try { uids = await client.search(search, { uid: true }); } catch { uids = false; }
+      // Some providers reject address/OR searches. Scan envelopes in the requested
+      // date range instead; do not trust unsupported HEADER searches returning [].
+      const envelopeScan = !Array.isArray(uids);
+      if (envelopeScan) {
+        coverage.searchStrategy = 'envelope-scan';
+        const dateSearch = { all: true };
+        if (search.since) dateSearch.since = search.since;
+        if (search.before) dateSearch.before = search.before;
+        uids = await client.search(dateSearch, { uid: true });
+      } else coverage.searchStrategy = 'address-search';
       if (!Array.isArray(uids)) throw new Error('Search failed');
-      if (uids.length > 2000 || candidates.length + uids.length > 5000) throw new QueryError('TOO_MANY_MATCHES');
+      if (envelopeScan) {
+        scanned += uids.length;
+        if (uids.length > 20000 || scanned > 50000) throw new QueryError('TOO_MANY_MESSAGES_USE_DATE_RANGE');
+      } else if (uids.length > 2000 || candidates.length + uids.length > 5000) throw new QueryError('TOO_MANY_MATCHES');
       // SEARCH address matching can be substring based: verify exact envelope addresses.
       for (let start = 0; start < uids.length; start += 100) {
         for await (const message of client.fetch(uids.slice(start, start + 100), {
@@ -117,7 +132,14 @@ async function readCorrespondence({ client, mailbox, request }) {
         }, { uid: true })) {
           const flow = direction(message.envelope, mailbox, query.peer);
           if (!flow) continue;
+          if (query.since || query.until) {
+            const received = new Date(message.internalDate).getTime();
+            if (!Number.isFinite(received)) throw new Error('Missing internal date');
+            if (search.since && received < search.since.getTime()) continue;
+            if (search.before && received >= search.before.getTime()) continue;
+          }
           coverage.matched++;
+          if (candidates.length >= 5000) throw new QueryError('TOO_MANY_MATCHES');
           candidates.push({ folder: folder.path, uidValidity: String(client.mailbox.uidValidity),
             uid: message.uid, envelope: message.envelope, internalDate: message.internalDate, direction: flow });
         }
