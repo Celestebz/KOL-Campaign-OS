@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Readable } = require('node:stream');
 const { validateRequest, readCorrespondence, readText, textParts } = require('./emailCorrespondenceReader');
-const { readInput, loadMailbox } = require('../tools/read-email-correspondence.cjs');
+const { readInput, loadMailbox, loadArchive } = require('../tools/read-email-correspondence.cjs');
 
 const mailbox = 'marketing@bilthardusa.com';
 const peer = 'thekraemerlife@outlook.com';
@@ -83,6 +83,34 @@ test('DB lookup is tenant scoped, read only, parameterized and always closes', a
   assert.equal(calls.at(-1), 'closed');
   connection.execute = async () => [[{}, {}]];
   await assert.rejects(loadMailbox(42, mailbox, dependencies), { code: 'MAILBOX_MISSING_OR_AMBIGUOUS' });
+});
+
+test('archive includes only tenant/mailbox-scoped peer records and successful sends, with bounded pagination', async () => {
+  const calls = [];
+  const connection = {
+    async query(sql, params) {
+      calls.push({ sql, params });
+      if (sql.startsWith('START')) return [];
+      if (sql.startsWith('SELECT COUNT')) return [[{ total: 7 }]];
+      return [[{ direction: 'outbound', source: 'email_records', id: 6, messageId: '<six>',
+        subject: 'Agreement', date: new Date('2026-01-02'), fromAddress: mailbox, toAddress: peer, body: 'x'.repeat(40001) }]];
+    },
+    async end() { calls.push({ closed: true }); }
+  };
+  const dependencies = { mysql: { async createConnection() { return connection; } }, config: {} };
+  const result = await loadArchive(42, 3, mailbox,
+    { peer, since: '2026-01-01', until: '2026-01-31', limit: 1 }, dependencies);
+  assert.equal(calls[0].sql, 'START TRANSACTION READ ONLY');
+  assert.match(calls[1].sql, /status = 'success'/);
+  assert.deepEqual(calls[1].params, [3, 42, peer, '2026-01-01 00:00:00', '2026-02-01 00:00:00',
+    3, 42, peer, '2026-01-01 00:00:00', '2026-02-01 00:00:00']);
+  assert.match(calls[2].sql, /LEFT\(COALESCE\(body_text, ''\), 40001\)/);
+  assert.deepEqual(calls[2].params.slice(-2), [1, 0]);
+  assert.equal(result.nextOffset, 1);
+  assert.equal(result.messages[0].evidenceId, 'application-archive:email_records:6');
+  assert.equal(result.messages[0].body.length, 40000);
+  assert.equal(result.messages[0].bodyTruncated, true);
+  assert.equal(calls.at(-1).closed, true);
 });
 
 test('retrieves both directions with exact addresses, deduplication and evidence; skips drafts/attachments', async () => {
