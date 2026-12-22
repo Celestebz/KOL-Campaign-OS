@@ -1,10 +1,13 @@
 // Calls only the existing fixed read-only launcher. No shell, SMTP or mailbox credentials.
 const { spawn } = require('node:child_process');
-const { validateRequest } = require('../services/emailCorrespondenceReader');
 function validateQuery(q) {
   if (!q || q.source !== 'imap' || Object.keys(q).some(k=>!['peer','source','since','until','offset','limit'].includes(k))) throw Error('INVALID_QUERY');
   if (!Number.isSafeInteger(q.limit) || q.limit<1 || q.limit>20) throw Error('INVALID_QUERY');
-  return validateRequest(q);
+  if (typeof q.peer!=='string' || q.peer.length>254 || !/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$/.test(q.peer)) throw Error('INVALID_QUERY');
+  if(!Number.isSafeInteger(q.offset) || q.offset<0 || q.offset>10000) throw Error('INVALID_QUERY');
+  for(const k of ['since','until']) if(q[k]!==undefined && (typeof q[k]!=='string' || !/^\d{4}-\d{2}-\d{2}$/.test(q[k]) || !Number.isFinite(Date.parse(q[k])) || new Date(q[k]).toISOString().slice(0,10)!==q[k])) throw Error('INVALID_QUERY');
+  if(q.since && q.until && q.since>q.until) throw Error('INVALID_QUERY');
+  return {...q,peer:q.peer.toLowerCase()};
 }
 function readMail(query, spawnProcess=spawn) {
   return new Promise(resolve=>{

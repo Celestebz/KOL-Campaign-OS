@@ -5,7 +5,7 @@ const {PassThrough}=require('node:stream');
 const {validateQuery,readMail}=require('./mail-chat-query.cjs');
 test('rejects operator scope, source and command overrides',()=>{
  const q={peer:'person@example.com',source:'imap',limit:10,offset:0};assert.equal(validateQuery(q).source,'imap');
- for(const bad of [{...q,owner:2},{...q,command:'sh'},{...q,source:'all'},{...q,limit:100}])assert.throws(()=>validateQuery(bad));
+ for(const bad of [{...q,owner:2},{...q,command:'sh'},{...q,source:'all'},{...q,limit:100},{...q,offset:10001},{...q,since:'2026-02-30'},{...q,since:'2026-12-22',until:'2026-01-01'}])assert.throws(()=>validateQuery(bad));
 });
 test('fixed launcher receives only validated JSON on stdin and strips internal path',async()=>{
  const q={peer:'person@example.com',source:'imap',limit:1,offset:0};let invoked;

@@ -29,7 +29,7 @@
 - 服务：`server/tools/mail-chat-api.cjs`、`server/tools/mail-chat-query.cjs`。
 - systemd 模板：`deploy/kol-mail-chat-api.service`，运行用户 codexdiag，仅使用现有固定 sudo 启动器，不扩大长期 sudo 权限。
 - TLS 模板：`deploy/kol-mail-chat-tls.nginx.example`。
-- 配置：`/etc/kol-campaign-os/mail-chat-api.json`，父目录 root 管理，文件 codexdiag 所有、0600，仅字段 secret。通过 SSH stdin 安装，禁止打印值或写入本地项目。
+- 配置：`/etc/kol-mail-chat/api.json`，父目录 root 管理且可穿越，文件 codexdiag 所有、0600，仅字段 secret。通过 SSH stdin 安装，禁止打印值或写入本地项目。不扩大主系统环境目录的可读权限。
 - Site 源码：`D:/Celeste/kol-mail-assistant-site`，由 Sites 自己的私有仓库管理。主系统 Git 仓库只包含服务器工具和部署文档。
 - Site secret：BACKEND_SECRET；服务器证书与 API 确认正常后，配置 BACKEND_ORIGIN=`https://59.110.45.218` 并重新发布。未接通前不设置该 origin。
 
@@ -37,9 +37,11 @@ Let's Encrypt 已支持公网 IP 证书。采用 Certbot >=5.4 webroot 模式，
 
 官方依据：https://letsencrypt.org/2026/03/11/shorter-certs-certbot
 
-部署遵循 AGENTS.md：确认生产配置变更、准备并验证临时 sudo、备份数据库、只读审阅迁移（本工具无业务 DB 迁移）、从当前生产 release 复制新 release，仅叠加本次工具文件，测试后原子切 current，重启主服务并验证健康。独立 API 服务单独安装；443 若被云安全组阻挡，需明确放行 HTTPS，不能关闭防火墙代替。
+部署遵循 AGENTS.md：确认生产配置变更、准备并验证临时 sudo、备份数据库、只读审阅迁移（本工具无业务 DB 迁移）。本组件不依赖主系统 npm 依赖，使用独立 release `/opt/kol-campaign-os/mail-chat/releases/<version>/` 与自己的 `mail-chat/current` 符号链接，仅部署两个工具文件和显式 CommonJS package.json，root 管理、codexdiag 可读。现有主系统 release 对诊断账号不可读，不要为运行组件而扩大其权限。测试后原子切组件 current 并启动独立服务，主系统 current 不变。443 若被云安全组阻挡，需明确放行 HTTPS，不能关闭防火墙代替。
 
 必须验证：匿名访问拒绝；真实插件仅两个只读工具；真实目标往来总数和分页；新邮件增量读取；邮件已读状态不变；API 服务重启后新查询可恢复；主服务和 feishu-webhook 仍健康、Webhook PID 不变；撤销临时 sudo 后普通 root 操作被拒绝且固定查询仍可用。
+
+已在真实服务器以内存加载独立 API（未安装服务、未修改生产配置）验证：通过实际 HTTP 任务提交、结果读取调用现有真实 IMAP 工具，返回 16 封、complete=true、seenUnchanged=true；当时只新增 2 封信封元数据，没有重扫旧信封。这个验证尚不涵盖公网 TLS、证书续期或聊天到服务器的端到端连接。
 
 ## 已排除的接法
 

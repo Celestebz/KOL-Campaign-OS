@@ -3,7 +3,7 @@ const http = require('node:http');
 const { randomUUID, timingSafeEqual } = require('node:crypto');
 const { readFileSync, statSync } = require('node:fs');
 const { readMail, validateQuery } = require('./mail-chat-query.cjs');
-const CONFIG = '/etc/kol-campaign-os/mail-chat-api.json';
+const CONFIG = '/etc/kol-mail-chat/api.json';
 const TTL_MS = 15 * 60 * 1000;
 function createHandler({ secret, queryMail = readMail, now = Date.now } = {}) {
   if (!/^[a-f0-9]{64}$/.test(secret || '')) throw Error('INVALID_API_SECRET');
