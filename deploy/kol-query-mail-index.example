@@ -1,0 +1,11 @@
+#!/bin/sh
+# Install root:root 0755 at /usr/local/bin/kol-read-email-correspondence.
+# Replace OWNER_ID with the verified owner_user_id before installation.
+# node24 is an isolated official runtime; the main service still uses /usr/bin/node.
+set -eu
+[ "$#" -eq 0 ] || exit 64
+cd /opt/kol-campaign-os/current
+exec /usr/bin/env -i PATH=/usr/bin:/bin NODE_ENV=production \
+  /usr/bin/timeout --signal=TERM --kill-after=10s 1800s \
+  /opt/kol-campaign-os/tool-runtimes/node24/bin/node \
+  server/tools/query-server-mail-index.cjs OWNER_ID marketing@bilthardusa.com

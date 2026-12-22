@@ -1,3 +1,4 @@
 # Linux launchers and sudoers policy must survive Windows release packaging.
 deploy/kol-read-email-correspondence.example text eol=lf
 deploy/kol-email-reader.sudoers.example text eol=lf
+deploy/kol-query-mail-index.example text eol=lf

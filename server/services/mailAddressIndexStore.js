@@ -1,4 +1,4 @@
-// Local-only cache. This module is not imported by the production application.
+// Metadata cache for operator tools; not imported by the application server.
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
