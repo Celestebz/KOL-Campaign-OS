@@ -4,3 +4,5 @@ deploy/kol-email-reader.sudoers.example text eol=lf
 deploy/kol-query-mail-index.example text eol=lf
 deploy/kol-mail-chat-api.service text eol=lf
 deploy/kol-mail-chat-tls.nginx.example text eol=lf
+deploy/kol-mail-cert-renew.service text eol=lf
+deploy/kol-mail-cert-renew.timer text eol=lf
