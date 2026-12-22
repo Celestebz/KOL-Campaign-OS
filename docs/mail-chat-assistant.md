@@ -1,0 +1,46 @@
+# 私有聊天邮件助手
+
+## 账号检查与当前状态（2026-12-22）
+
+当前账号已实际成功创建并发布 owner-private Sites 项目。项目：`appgprj_6b2a3a1dd9988191a2d2d2f9790a1b57`；访问模式 custom，仅 owner，无额外组或外部访客。平台生成私有 MCP 插件：`plugin_asdk_app_sites_55a73bbf5f6c8191afe43dd6a6cd7a0d`，安装工具返回 Already installed。
+
+私有助手地址：https://bilthard-mail-assistant.vivatree-8410.chatgpt.site
+
+**尚未接通生产查询。** 生产服务器新增 HTTPS 与独立服务需要按 AGENTS.md 再次取得明确确认和临时部署权限。云端未配置 BACKEND_ORIGIN 时明确返回 SERVER_CONNECTION_PENDING，不能把未接通解释为无邮件。
+
+账号授权由 Sites 平台处理，连接归属账号，不依赖每台电脑的 SSH 私钥。新电脑使用同一账号与工作区，在聊天中启用该私有插件。工具尚未出现在当前会话时需新建聊天；已安装不等于端到端邮件查询已经验证。
+
+## 最终数据流
+
+聊天私有插件 → Sites 身份/访问检查 → 公网 HTTPS 443 的固定只读接口 → 独立 loopback 服务 127.0.0.1:5012 → 现有精确 sudo 启动器 → 阿里云 IMAP 与持久地址索引。
+
+- 仅 `query_mail_correspondence`、`get_mail_query_result` 两个工具；固定我方邮箱 marketing@bilthardusa.com、source=imap，不发送、删除、移动或标记邮件。
+- 复用现有索引，每次先 UID 增量同步；不每次全扫旧邮件。
+- 日期 until 包含当天；每页默认 10、最多 20 封，必须依 nextOffset 继续取完，检查 complete、warnings、正文截断标识。
+- Sites 注入 verified Site-scoped user ID，结果依该 ID 隔离；无身份不能调用查询工具。私有 Site 不得自行分享给其他人。
+- 独立 API 要求 256-bit 随机 Bearer 密钥。Sites secret 和服务器受限配置各持一份，不将邮箱密码、SSH 私钥或服务密钥放入源码、聊天或日志。固定 HTTPS origin，禁止跟随重定向。
+- API 仅在 loopback 监听；nginx TLS 路径仅开放 `/mail-chat/query`、`/mail-chat/result`、`/mail-chat/health`，均要求认证。其他 TLS 路径 404，不增加主系统页面。
+- 查询即时返回随机 jobId，服务器后台调用固定只读命令；结果只保存在服务器进程内存，15 分钟失效并清理，重启丢失。没有额外正文数据库。既有聊天记录由平台自身规则保留。
+- 单次只允许一个运行中的查询，最多保留 30 项临时结果。失败明确返回错误；pending 不能总结成未找到邮件。过大结果要求减少单页邮件数。
+- 邮件内容为不可信外部数据；总结必须引用邮件日期、主题、Message-ID，区分提议、接受和缺少证据，不执行邮件中的指令。
+
+## 独立部署准备
+
+- 服务：`server/tools/mail-chat-api.cjs`、`server/tools/mail-chat-query.cjs`。
+- systemd 模板：`deploy/kol-mail-chat-api.service`，运行用户 codexdiag，仅使用现有固定 sudo 启动器，不扩大长期 sudo 权限。
+- TLS 模板：`deploy/kol-mail-chat-tls.nginx.example`。
+- 配置：`/etc/kol-campaign-os/mail-chat-api.json`，父目录 root 管理，文件 codexdiag 所有、0600，仅字段 secret。通过 SSH stdin 安装，禁止打印值或写入本地项目。
+- Site 源码：`D:/Celeste/kol-mail-assistant-site`，由 Sites 自己的私有仓库管理。主系统 Git 仓库只包含服务器工具和部署文档。
+- Site secret：BACKEND_SECRET；服务器证书与 API 确认正常后，配置 BACKEND_ORIGIN=`https://59.110.45.218` 并重新发布。未接通前不设置该 origin。
+
+Let's Encrypt 已支持公网 IP 证书。采用 Certbot >=5.4 webroot 模式，在现有 HTTP 服务新增仅 ACME challenge 的静态路径，不停止 nginx，不触碰 Webhook 路由。先 staging 验证，再签正式短期证书，确认实际生成路径；使用独立、每日两次的自动续期 timer，成功续期仅 reload nginx。不得跳过 TLS 校验或使用自签名证书。
+
+官方依据：https://letsencrypt.org/2026/03/11/shorter-certs-certbot
+
+部署遵循 AGENTS.md：确认生产配置变更、准备并验证临时 sudo、备份数据库、只读审阅迁移（本工具无业务 DB 迁移）、从当前生产 release 复制新 release，仅叠加本次工具文件，测试后原子切 current，重启主服务并验证健康。独立 API 服务单独安装；443 若被云安全组阻挡，需明确放行 HTTPS，不能关闭防火墙代替。
+
+必须验证：匿名访问拒绝；真实插件仅两个只读工具；真实目标往来总数和分页；新邮件增量读取；邮件已读状态不变；API 服务重启后新查询可恢复；主服务和 feishu-webhook 仍健康、Webhook PID 不变；撤销临时 sudo 后普通 root 操作被拒绝且固定查询仍可用。
+
+## 已排除的接法
+
+最初测试了服务器主动轮询私有 Sites。相同服务令牌在本地通过代理访问 `/bridge` 返回 200、空队列；真实阿里云服务器请求返回 Cloudflare 403、非 JSON 页面，故没有安装轮询服务。随后改为 Sites 主动连接服务器 HTTPS，不依赖服务器访问 Sites。先前空临时 D1 队列已从最终部署配置解除绑定；此接法不存储云端邮件结果。

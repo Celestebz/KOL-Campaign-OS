@@ -1,0 +1,23 @@
+[Unit]
+Description=Read-only mail tools for private ChatGPT assistant
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=codexdiag
+Group=codexdiag
+ExecStart=/opt/kol-campaign-os/tool-runtimes/node24/bin/node /opt/kol-campaign-os/current/server/tools/mail-chat-api.cjs
+Restart=on-failure
+RestartSec=15
+UMask=0077
+# The fixed sudo launcher needs transition to kolapp; no general sudo is added.
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/kol-campaign-os/mail-address-index
+TimeoutStopSec=30
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target

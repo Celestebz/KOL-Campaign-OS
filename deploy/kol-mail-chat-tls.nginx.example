@@ -1,0 +1,23 @@
+# Separate TLS listener. Keep the existing port-80 main system and Webhook routes.
+server {
+    listen 443 ssl;
+    server_name 59.110.45.218;
+    ssl_certificate /etc/letsencrypt/live/59.110.45.218/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/59.110.45.218/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    client_max_body_size 4k;
+    access_log off;
+    location ~ ^/mail-chat/(query|result|health)$ {
+        rewrite ^/mail-chat/(.*)$ /$1 break;
+        proxy_pass http://127.0.0.1:5012;
+        proxy_set_header Authorization $http_authorization;
+        proxy_set_header Host $host;
+        proxy_read_timeout 20s;
+    }
+    location / { return 404; }
+}
+# In the EXISTING port-80 server add only this ACME location (no outage):
+# location ^~ /.well-known/acme-challenge/ { root /var/lib/kol-mail-acme; }
+# certbot >=5.4: certonly --webroot -w /var/lib/kol-mail-acme
+# --ip-address 59.110.45.218 --preferred-profile shortlived
+# Configure a twice-daily renew timer with deploy-hook `systemctl reload nginx`.
