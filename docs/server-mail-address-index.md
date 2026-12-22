@@ -2,6 +2,8 @@
 
 服务器入口：server/tools/query-server-mail-index.cjs。与本地入口共用查询实现，每次查询前增量同步真实 IMAP，再通过 SQLite 地址索引定位并读取匹配正文。没有页面、HTTP 接口、发送或定时收信任务。
 
+首次部署记录（2026-12-22）：release 为 /opt/kol-campaign-os/releases/20261222-mail-index-a8cc6fe，工具代码提交 a8cc6fe170911e4e2639ceaba1cf0324aba68f0c。正式入口已验证：撤销临时管理员权限后，仍可查询完整往来且无需重读旧信封。
+
 ## 固定配置
 
 - 环境文件固定为 /etc/kol-campaign-os/kol-campaign-os.env，读取失败立即报错，不回退到 release 中的 .env。
