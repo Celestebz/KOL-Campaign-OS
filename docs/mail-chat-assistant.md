@@ -6,7 +6,13 @@
 
 私有助手地址：https://bilthard-mail-assistant.vivatree-8410.chatgpt.site
 
-**尚未接通生产查询。** 生产服务器新增 HTTPS 与独立服务需要按 AGENTS.md 再次取得明确确认和临时部署权限。云端未配置 BACKEND_ORIGIN 时明确返回 SERVER_CONNECTION_PENDING，不能把未接通解释为无邮件。
+**服务器只读服务已部署，ChatGPT 端到端连接尚未完成。** 独立 API 在服务器实际通过 HTTP 任务提交与读取结果返回 16 封往来、complete=true、seenUnchanged=true；重启独立服务后复核成功，metadataFetched=0、uidListsFetched=0。主系统与 Webhook 均保持健康。
+
+2026-12-22 用户已确认使用专用地址 `mail-assistant.celestebz.top`。在其已登录阿里云账号中实际新增该 A 记录到 59.110.45.218，原有 6 条 DNS 记录保留。域名正式证书已签发到 `/etc/letsencrypt/live/kol-mail-assistant/`，有效期到 2027-03-22，但 nginx 尚未切换域名证书。执行环境中断后，原一小时临时 sudo 已过期，并已实际验证 root 操作被拒绝；未自行续期或扩权。
+
+阿里云安全组 `sg-2ze4dku181xmbalktai1` 当前仅有 HTTP 80、SSH 22、RDP 3389 与 ICMP 等既有规则，没有 HTTPS 443。已准备仅新增 TCP 443、IPv4 0.0.0.0/0、描述 Private ChatGPT read-only mail API HTTPS 的草稿，**尚未提交**，等待用户在了解公网暴露影响后明确确认。不要将准备好的规则误报为已经开放。
+
+剩余步骤：确认并提交仅 HTTPS 443 的入方向规则；由 root 执行已准备的 `deploy/activate-mail-chat-domain.sh` 备份并切换证书、验证 nginx 并 reload、删除已过期临时 sudo 文件；再验证公网 TLS、私有 Site `/connection-status` 和真实 ChatGPT 工具调用。完成这些检查前不能宣称已经接通。
 
 账号授权由 Sites 平台处理，连接归属账号，不依赖每台电脑的 SSH 私钥。新电脑使用同一账号与工作区，在聊天中启用该私有插件。工具尚未出现在当前会话时需新建聊天；已安装不等于端到端邮件查询已经验证。
 
@@ -31,9 +37,13 @@
 - TLS 模板：`deploy/kol-mail-chat-tls.nginx.example`。
 - 配置：`/etc/kol-mail-chat/api.json`，父目录 root 管理且可穿越，文件 codexdiag 所有、0600，仅字段 secret。通过 SSH stdin 安装，禁止打印值或写入本地项目。不扩大主系统环境目录的可读权限。
 - Site 源码：`D:/Celeste/kol-mail-assistant-site`，由 Sites 自己的私有仓库管理。主系统 Git 仓库只包含服务器工具和部署文档。
-- Site secret：BACKEND_SECRET；服务器证书与 API 确认正常后，配置 BACKEND_ORIGIN=`https://59.110.45.218` 并重新发布。未接通前不设置该 origin。
+- Site secret：BACKEND_SECRET；固定 BACKEND_ORIGIN=`https://mail-assistant.celestebz.top`，不接受调用者覆盖地址。连接失败明确返回错误，不能视作无邮件。Worker 使用 redirect=manual 并拒绝所有 3xx，兼容平台且不将密钥转发至重定向目标。
 
 Let's Encrypt 已支持公网 IP 证书。采用 Certbot >=5.4 webroot 模式，在现有 HTTP 服务新增仅 ACME challenge 的静态路径，不停止 nginx，不触碰 Webhook 路由。先 staging 验证，再签正式短期证书，确认实际生成路径；使用独立、每日两次的自动续期 timer，成功续期仅 reload nginx。不得跳过 TLS 校验或使用自签名证书。
+
+IP 证书虽已签发并在服务器本机验证，但 Sites 的 Cloudflare Worker 不支持直接 fetch IP 地址，因此正式连接改为上述已授权域名，不能把 IP 证书可用等同于平台可以直连。Certbot 独立运行环境为 5.12.1，`kol-mail-cert-renew.timer` 已启用；真实 `renew --dry-run --run-deploy-hooks` 全部成功。数据库备份已 gzip 完整性验证，位于 `/var/backups/kol-campaign-os/20261222-chat-mail-2c5dcf3/database.sql.gz`，469648010 字节。
+
+平台限制依据：https://developers.cloudflare.com/workers/runtime-apis/fetch/#outbound-fetch-ip-protections
 
 官方依据：https://letsencrypt.org/2026/03/11/shorter-certs-certbot
 
