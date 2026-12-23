@@ -2,7 +2,11 @@
 
 ## 当前验收状态（2026-12-23）
 
-双邮箱代码 e4ea4c0 已通过新 release 发布；ChatGPT 私有连接尚未接通，Vivatrees 全历史验收尚未通过。用户要求保持公网 443 关闭，本节取代下方 12 月 22 日的公网连接待办。
+双邮箱代码 e4ea4c0 已通过新 release 发布；两邮箱均已查到真实历史往来，ChatGPT 私有连接尚未接通。用户要求保持公网 443 关闭，本节取代下方 12 月 22 日的公网连接待办。
+
+2026-12-23T06:18 最新复测：用户提供 Vivatrees IMAP Message date range=All messages 截图后，重新连接真实 IMAP，历史可见范围确实扩大。本次仅补充缺失信封元数据 9587 封，独立索引共 10446 条（含不同文件夹位置）；INBOX 5058、Sent 4024、Spam 1249、Trash 115。与 oursmalltownlife@hotmail.com 的查询由 0 变为 5 封（2026-11-02 至 11-10），包括已知 11 月 2 日与 6 日入站 Message-ID，另有三封出站。全部正文读取成功、无警告、complete=true，5 封 seenUnchanged 均为 true。此前缺失这两封邮件是 IMAP 历史可见范围所致；本次证据不能证明提供商之外不存在其他已删除或未暴露的邮件。未修改代码、邮箱配置、主界面或公网访问规则，未发送邮件。
+
+紧接着重复查询仍为 5 封，metadataFetched=0、uidListsFetched=0、seenUnchanged=true，无警告，确认历史补齐后复用索引，未再次抓取全部信封。下方首次发布时 Vivatrees 为 0 的记录保留作诊断历史，以本段最新结果为准。
 
 - 主系统 current：`/opt/kol-campaign-os/releases/20261223T055925-selected-mail-e4ea4c0`；独立 API current：`/opt/kol-campaign-os/mail-chat/releases/20261223T055925-selected-mail-e4ea4c0`。
 - 发布失败根因已现场对照确认：相同文件、相同 kolapp 身份的 8 项测试，在继承 `/home/codexdiag` 工作目录时 EACCES，显式使用 release 工作目录时全部通过。维护安装器已固定工作目录；失败 release 仅在核实不是活动链接后清理，诊断与备份保留。
