@@ -1,5 +1,18 @@
 # 私有聊天邮件助手
 
+## 指定两个现有邮箱的改造（2026-12-23，代码已实现，待部署与真实验证）
+
+用户已明确要求先支持 BILT HARD 与 Vivatrees，必须由用户指定邮箱；未指定时询问，禁止自动跨邮箱查询。WEIZE 尚未配置，暂不接入。
+
+- `mail-chat-query.cjs` 要求 mailbox，允许品牌名或其正式邮箱，归一化为 marketing@bilthardusa.com 或 family@thevivatrees.com；拒绝其他邮箱、owner/path/command 覆盖。结果邮箱或对方地址与请求不符时拒绝返回。
+- `query-selected-mail-index.cjs` 仅接收 root 启动器给定的 OS owner，将验证后的选择委托给现有 runMailIndexCommand。由其复用现有 OS email_settings 中该 owner 的 enabled 邮箱配置；不复制密码，不新建邮箱配置。
+- 每个 mailbox_id、邮箱地址、服务器和 owner 使用已有独立索引作用域，沿用查询前 UID 增量同步。独立 API 仍在 loopback 5012；私有助手仍只能 owner 本人访问。
+- 新 root 启动器 `/usr/local/bin/kol-query-selected-mail` 无参数，owner 固定为已验证的 OS 账号；仅增加这一条以 kolapp 运行的精确 sudo 规则，不授予任意 node、shell 或参数权限。旧 BILT HARD 启动器保持兼容。
+- 用 OS 账号授权接口实际确认邮箱 ID 1 与 2 均 connected、无错误。Vivatrees 的可用验证对象是 oursmalltownlife@hotmail.com，OS 线程 346 属于 mailbox_id=2，包含 2026-11-02 和 2026-11-06 两封入站记录。它们只是历史存在依据，不能替代真实 IMAP 查询；旧于 30 天，可用于发现提供商 IMAP 可见范围限制。
+- 当前 OS 线程列表接口未按 mailbox_id 参数过滤（实际返回 mailbox_id=1 的项目），选择测试对象时已在客户端严格检查返回的 mailbox_id；未将其他邮箱的数据当作 Vivatrees 的依据。没有顺带修改该接口。
+
+这些改动尚未完成真实 IMAP 验证或部署，不能将前一版单邮箱服务的状态误报为双邮箱已经可用。新 launcher 必须跟随新主 release 部署；独立 API 的 release 同步更新。连接的首次授权和多用户 OS OAuth 产品化仍是另一个工作范围，当前私有连接只服务此 owner 的两个邮箱。
+
 ## 账号检查与当前状态（2026-12-22）
 
 当前账号已实际成功创建并发布 owner-private Sites 项目。项目：`appgprj_6b2a3a1dd9988191a2d2d2f9790a1b57`；访问模式 custom，仅 owner，无额外组或外部访客。平台生成私有 MCP 插件：`plugin_asdk_app_sites_55a73bbf5f6c8191afe43dd6a6cd7a0d`，安装工具返回 Already installed。

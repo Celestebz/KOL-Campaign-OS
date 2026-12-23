@@ -2,7 +2,7 @@
 const http = require('node:http');
 const { randomUUID, timingSafeEqual } = require('node:crypto');
 const { readFileSync, statSync } = require('node:fs');
-const { readMail, validateQuery } = require('./mail-chat-query.cjs');
+const { MAILBOXES, readMail, validateQuery } = require('./mail-chat-query.cjs');
 const CONFIG = '/etc/kol-mail-chat/api.json';
 const TTL_MS = 15 * 60 * 1000;
 function createHandler({ secret, queryMail = readMail, now = Date.now } = {}) {
@@ -19,7 +19,7 @@ function createHandler({ secret, queryMail = readMail, now = Date.now } = {}) {
     if (req.method !== 'POST' || !['/query','/result','/health'].includes(req.url)) return reply(404,{error:'NOT_FOUND'});
     try {
       cleanup();
-      if(req.url==='/health') return reply(200,{ok:true,readOnly:true,mailbox:'marketing@bilthardusa.com'});
+      if(req.url==='/health') return reply(200,{ok:true,readOnly:true,mailboxes:MAILBOXES});
       let input='';
       for await (const chunk of req) { input+=chunk.toString('utf8'); if(Buffer.byteLength(input)>4096) return reply(413,{error:'TOO_LARGE'}); }
       const body=JSON.parse(input);
@@ -35,7 +35,7 @@ function createHandler({ secret, queryMail = readMail, now = Date.now } = {}) {
         Promise.resolve().then(()=>queryMail(query)).then(result=>{
           const job=jobs.get(id); if(job) {job.status='complete';job.result=result;}
         },()=>{ const job=jobs.get(id);if(job){job.status='complete';job.result={ok:false,error:'MAIL_QUERY_FAILED'};} }).finally(()=>{running=false;});
-        return reply(202,{jobId:id,status:'pending',expiresInSeconds:TTL_MS/1000});
+        return reply(202,{jobId:id,status:'pending',mailbox:query.mailbox,expiresInSeconds:TTL_MS/1000});
       }
       if(Object.keys(body).some(k=>!['subject','jobId'].includes(k)) || typeof body.jobId!=='string') return reply(400,{error:'INVALID_JOB_ID'});
       const job=jobs.get(body.jobId);

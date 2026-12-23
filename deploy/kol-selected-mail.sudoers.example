@@ -1,0 +1,2 @@
+# Fixed launcher only: no arbitrary arguments, shell, node or owner override.
+codexdiag ALL=(kolapp) NOPASSWD: /usr/local/bin/kol-query-selected-mail ""

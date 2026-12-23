@@ -1,0 +1,9 @@
+#!/bin/sh
+# Root-owned no-argument launcher. Replace OWNER_ID only after verifying the OS owner.
+set -eu
+[ "$#" -eq 0 ] || exit 64
+cd /opt/kol-campaign-os/current
+exec /usr/bin/env -i PATH=/usr/bin:/bin NODE_ENV=production \
+  /usr/bin/timeout --signal=TERM --kill-after=10s 1800s \
+  /opt/kol-campaign-os/tool-runtimes/node24/bin/node \
+  server/tools/query-selected-mail-index.cjs OWNER_ID
