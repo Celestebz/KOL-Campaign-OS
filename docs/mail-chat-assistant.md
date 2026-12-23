@@ -1,6 +1,20 @@
 # 私有聊天邮件助手
 
-## 指定两个现有邮箱的改造（2026-12-23，代码已实现，待部署与真实验证）
+## 当前验收状态（2026-12-23）
+
+双邮箱代码 e4ea4c0 已通过新 release 发布；ChatGPT 私有连接尚未接通，Vivatrees 全历史验收尚未通过。用户要求保持公网 443 关闭，本节取代下方 12 月 22 日的公网连接待办。
+
+- 主系统 current：`/opt/kol-campaign-os/releases/20261223T055925-selected-mail-e4ea4c0`；独立 API current：`/opt/kol-campaign-os/mail-chat/releases/20261223T055925-selected-mail-e4ea4c0`。
+- 发布失败根因已现场对照确认：相同文件、相同 kolapp 身份的 8 项测试，在继承 `/home/codexdiag` 工作目录时 EACCES，显式使用 release 工作目录时全部通过。维护安装器已固定工作目录；失败 release 仅在核实不是活动链接后清理，诊断与备份保留。
+- 新数据库备份已 gzip 验证，470668977 字节，目录 `/var/backups/kol-campaign-os/20261223T055925-selected-mail-e4ea4c0`。本功能没有业务数据库迁移。
+- BILT HARD 真实 IMAP 查询 thekraemerlife@outlook.com 返回 16 封、complete=true、无警告，正文读取未改变已读状态。部署首次增量抓取 27 封新增信封元数据，没有重扫原有信封。
+- Vivatrees 已复用 OS 邮箱 ID 2 配置成功连接 IMAP，首次建立独立索引抓取 862 封元数据；查询 oursmalltownlife@hotmail.com 返回 0。授权 OS API 的线程 346 确认实际 From 正是该地址，11 月 2 日和 6 日有两封入站记录。因此不能将 0 当作无合作历史，也不能将 complete=true 当作提供商已开放全历史。收取范围或其他历史可见性限制仍待确认。后续重复查询 metadataFetched=0，UID 增量机制可用；期间 Sent 可见数量有所减少，原因未确定。
+- 公网 443 安全组规则未提交；预备 TLS nginx 配置已移至本次私有备份并 reload，证书续期 timer 已停用。`ss -lnt` 实际确认无 443 监听，独立 API 仅监听 127.0.0.1:5012。
+- 主系统与独立 API active；Webhook 健康、PID 693020 未变。临时部署 sudo 已移除，`sudo -n true` 实测被拒绝；仅保留无参数、固定 owner、以 kolapp 运行的只读查询启动器权限。
+- 撤销临时 sudo 后，实际通过 loopback HTTP API 提交并取回双邮箱结果：BILT HARD 仍为 16 封，新增元数据 1 封、索引共 16103；Vivatrees 仍为 0，新增元数据 0、索引共 859。实测匿名请求 401、未指定邮箱 400、发送路由 404、其他 subject 读取任务 404。此为服务器 API 验证，不是 ChatGPT 端到端验收。
+- 私有连接前置网络测试反复失败：服务器到 `https://api.openai.com/v1/models` 的 TCP 443 连接超时，DNS 正常、尚未进入 TLS。Secure MCP Tunnel 依赖服务器主动出站访问 OpenAI，当前不能工作；未创建 tunnel 或 API key。需要可用的、获授权的长期运行出站环境，不能依赖用户当前电脑，也不能绕回公网开放方案。
+
+## 指定两个现有邮箱的实现
 
 用户已明确要求先支持 BILT HARD 与 Vivatrees，必须由用户指定邮箱；未指定时询问，禁止自动跨邮箱查询。WEIZE 尚未配置，暂不接入。
 
@@ -11,9 +25,9 @@
 - 用 OS 账号授权接口实际确认邮箱 ID 1 与 2 均 connected、无错误。Vivatrees 的可用验证对象是 oursmalltownlife@hotmail.com，OS 线程 346 属于 mailbox_id=2，包含 2026-11-02 和 2026-11-06 两封入站记录。它们只是历史存在依据，不能替代真实 IMAP 查询；旧于 30 天，可用于发现提供商 IMAP 可见范围限制。
 - 当前 OS 线程列表接口未按 mailbox_id 参数过滤（实际返回 mailbox_id=1 的项目），选择测试对象时已在客户端严格检查返回的 mailbox_id；未将其他邮箱的数据当作 Vivatrees 的依据。没有顺带修改该接口。
 
-这些改动尚未完成真实 IMAP 验证或部署，不能将前一版单邮箱服务的状态误报为双邮箱已经可用。新 launcher 必须跟随新主 release 部署；独立 API 的 release 同步更新。连接的首次授权和多用户 OS OAuth 产品化仍是另一个工作范围，当前私有连接只服务此 owner 的两个邮箱。
+新 launcher 与独立 API 已随上述 release 同步发布；真实验收的已通过与未通过项目见首节。连接的首次授权和多用户 OS OAuth 产品化仍是另一个工作范围，当前私有连接只服务此 owner 的两个邮箱。
 
-2026-12-23T05:45 起尝试发布 e4ea4c0：OS 两邮箱归属与 enabled 校验通过，数据库新备份已 gzip 验证（470668971 字节）。在 preparing-release 阶段失败，未切换主系统或独立 API 的 current，临时 sudo 已移除并实际验证 root 操作被拒绝。主系统仍为 20261222-mail-index-a8cc6fe，API 仍为 20261222-2c5dcf3；两服务和 Webhook 健康，Webhook PID 693020 未变。失败备份目录为 `/var/backups/kol-campaign-os/20261223T054529-selected-mail-e4ea4c0`。原发布工具未保留足够失败详情，不能声称已确定根因；维护工具已补充私有错误记录、阶段标记和可访问的测试工作目录，需有权限后检查失败目录再重试，避免重复占用磁盘。
+首次发布 2026-12-23T05:45 在 preparing-release 阶段失败，未切换活动链接，临时 sudo 随即移除。该次已验证数据库备份为 470668971 字节，保留于 `/var/backups/kol-campaign-os/20261223T054529-selected-mail-e4ea4c0`。后经用户重新授权，完成现场根因确认与首节所述成功发布。
 
 用户再次询问公网安全影响，未同意提交 0.0.0.0/0 的 443 规则。继续保持该规则未提交；不要将 parsed OK 的临时部署授权当成公网访问授权。
 
@@ -29,7 +43,7 @@
 
 阿里云安全组 `sg-2ze4dku181xmbalktai1` 当前仅有 HTTP 80、SSH 22、RDP 3389 与 ICMP 等既有规则，没有 HTTPS 443。已准备仅新增 TCP 443、IPv4 0.0.0.0/0、描述 Private ChatGPT read-only mail API HTTPS 的草稿，**尚未提交**，等待用户在了解公网暴露影响后明确确认。不要将准备好的规则误报为已经开放。
 
-剩余步骤：确认并提交仅 HTTPS 443 的入方向规则；由 root 执行已准备的 `deploy/activate-mail-chat-domain.sh` 备份并切换证书、验证 nginx 并 reload、删除已过期临时 sudo 文件；再验证公网 TLS、私有 Site `/connection-status` 和真实 ChatGPT 工具调用。完成这些检查前不能宣称已经接通。
+历史公网方案待办已取消：用户之后明确要求不开放公网 443。不要执行 `deploy/activate-mail-chat-domain.sh` 或提交先前准备的安全组草稿。私有连接现状与阻塞见首节；完成真实 ChatGPT 工具调用前不能宣称已经接通。
 
 账号授权由 Sites 平台处理，连接归属账号，不依赖每台电脑的 SSH 私钥。新电脑使用同一账号与工作区，在聊天中启用该私有插件。工具尚未出现在当前会话时需新建聊天；已安装不等于端到端邮件查询已经验证。
 
