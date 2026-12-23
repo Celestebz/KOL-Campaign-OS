@@ -13,6 +13,10 @@
 
 这些改动尚未完成真实 IMAP 验证或部署，不能将前一版单邮箱服务的状态误报为双邮箱已经可用。新 launcher 必须跟随新主 release 部署；独立 API 的 release 同步更新。连接的首次授权和多用户 OS OAuth 产品化仍是另一个工作范围，当前私有连接只服务此 owner 的两个邮箱。
 
+2026-12-23T05:45 起尝试发布 e4ea4c0：OS 两邮箱归属与 enabled 校验通过，数据库新备份已 gzip 验证（470668971 字节）。在 preparing-release 阶段失败，未切换主系统或独立 API 的 current，临时 sudo 已移除并实际验证 root 操作被拒绝。主系统仍为 20261222-mail-index-a8cc6fe，API 仍为 20261222-2c5dcf3；两服务和 Webhook 健康，Webhook PID 693020 未变。失败备份目录为 `/var/backups/kol-campaign-os/20261223T054529-selected-mail-e4ea4c0`。原发布工具未保留足够失败详情，不能声称已确定根因；维护工具已补充私有错误记录、阶段标记和可访问的测试工作目录，需有权限后检查失败目录再重试，避免重复占用磁盘。
+
+用户再次询问公网安全影响，未同意提交 0.0.0.0/0 的 443 规则。继续保持该规则未提交；不要将 parsed OK 的临时部署授权当成公网访问授权。
+
 ## 账号检查与当前状态（2026-12-22）
 
 当前账号已实际成功创建并发布 owner-private Sites 项目。项目：`appgprj_6b2a3a1dd9988191a2d2d2f9790a1b57`；访问模式 custom，仅 owner，无额外组或外部访客。平台生成私有 MCP 插件：`plugin_asdk_app_sites_55a73bbf5f6c8191afe43dd6a6cd7a0d`，安装工具返回 Already installed。
