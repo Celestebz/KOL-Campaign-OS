@@ -2,6 +2,19 @@
 
 ## 当前验收状态（2026-12-23）
 
+### 私有连接网络诊断续查（2026-12-23T06:20 起）
+
+- 北京服务器默认 DNS 为阿里云 100.100.2.136 / 100.100.2.138。多次解析 api.openai.com 返回不同地址，包括 104.23.124.189、31.13.94.10 及不相符的 IPv6；Google 公共 DNS HTTPS 查询返回 172.66.0.243 / 162.159.140.245。未修改生产 DNS、hosts 或路由。
+- 默认域名请求在 TCP 建连阶段超时。仅在单次无认证诊断请求中使用上述公共 DNS 地址，TCP 分别约 0.18 / 0.15 秒成功，但正常证书校验的 TLS 握手均以 SSL_ERROR_SYSCALL 中断。未使用 -k、未禁用证书校验、未持久固定 CDN 地址。故只改 DNS 不能解决当前访问问题；尚不能确定中断来自哪一段网络或设备。
+- 同机 https://github.com 返回 200，TLS 约 0.16 秒；https://www.aliyun.com 返回 HTTP 403 但 TLS 正常完成。OpenAI Platform 也能完成 TLS 后返回 403，而 api 与 mtls.api 均失败；IPv6 无路由。未发现现有代理环境变量或可复用代理/tunnel systemd 服务（gssproxy 不属于此用途）。
+- 官方 Secure MCP Tunnel 需要运行节点主动访问 api.openai.com:443 的 /v1/tunnel/*，无需入站公网 443。当前网络尚不满足此前提；未创建 tunnel 或密钥，也没有把连接状态误报为 ready。
+- 已登录阿里云资源总览显示仅北京一台 ECS；轻量应用服务器的各地域实例数均为 0。已准备新加坡国际型 Ubuntu 节点报价：2 vCPU / 1 GiB / 30 GiB，单月 28 元，数量 1，不自动续费；未勾选协议、未提交订单。新增费用等待用户明确批准。
+- 候选架构为长期运行节点通过仅允许指定只读命令或指定 loopback 端口的受限 SSH 连接原服务器，再运行官方 tunnel-client 主动出站；原邮箱配置和地址索引保留在北京服务器。最终连接仍需验证新节点实际网络、最小权限、任务隔离和真实 ChatGPT 工具调用，不以购买地域推断已经可用。
+
+参考：[Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)、[OpenAI 支持地区](https://help.openai.com/en/articles/7947663-chatgpt-and-openai-api-supported-countries-and-territories)。
+
+### 双邮箱部署验收
+
 双邮箱代码 e4ea4c0 已通过新 release 发布；两邮箱均已查到真实历史往来，ChatGPT 私有连接尚未接通。用户要求保持公网 443 关闭，本节取代下方 12 月 22 日的公网连接待办。
 
 2026-12-23T06:18 最新复测：用户提供 Vivatrees IMAP Message date range=All messages 截图后，重新连接真实 IMAP，历史可见范围确实扩大。本次仅补充缺失信封元数据 9587 封，独立索引共 10446 条（含不同文件夹位置）；INBOX 5058、Sent 4024、Spam 1249、Trash 115。与 oursmalltownlife@hotmail.com 的查询由 0 变为 5 封（2026-11-02 至 11-10），包括已知 11 月 2 日与 6 日入站 Message-ID，另有三封出站。全部正文读取成功、无警告、complete=true，5 封 seenUnchanged 均为 true。此前缺失这两封邮件是 IMAP 历史可见范围所致；本次证据不能证明提供商之外不存在其他已删除或未暴露的邮件。未修改代码、邮箱配置、主界面或公网访问规则，未发送邮件。
