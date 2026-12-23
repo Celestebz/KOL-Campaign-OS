@@ -1,9 +1,9 @@
 # Separate TLS listener. Keep the existing port-80 main system and Webhook routes.
 server {
     listen 443 ssl;
-    server_name 59.110.45.218;
-    ssl_certificate /etc/letsencrypt/live/59.110.45.218/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/59.110.45.218/privkey.pem;
+    server_name mail-assistant.celestebz.top;
+    ssl_certificate /etc/letsencrypt/live/kol-mail-assistant/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/kol-mail-assistant/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
     client_max_body_size 4k;
     access_log off;
@@ -18,6 +18,6 @@ server {
 }
 # In the EXISTING port-80 server add only this ACME location (no outage):
 # location ^~ /.well-known/acme-challenge/ { root /var/lib/kol-mail-acme; }
-# certbot >=5.4: certonly --webroot -w /var/lib/kol-mail-acme
-# --ip-address 59.110.45.218 --preferred-profile shortlived
+# certbot certonly --webroot -w /var/lib/kol-mail-acme
+# -d mail-assistant.celestebz.top --cert-name kol-mail-assistant
 # Configure a twice-daily renew timer with deploy-hook `systemctl reload nginx`.

@@ -6,3 +6,4 @@ deploy/kol-mail-chat-api.service text eol=lf
 deploy/kol-mail-chat-tls.nginx.example text eol=lf
 deploy/kol-mail-cert-renew.service text eol=lf
 deploy/kol-mail-cert-renew.timer text eol=lf
+deploy/activate-mail-chat-domain.sh text eol=lf
