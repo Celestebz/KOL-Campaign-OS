@@ -1,11 +1,12 @@
 // Calls only the existing fixed read-only launcher. No shell, SMTP or mailbox credentials.
 const { spawn } = require('node:child_process');
-const MAILBOXES = Object.freeze(['marketing@bilthardusa.com','family@thevivatrees.com']);
+const MAILBOXES = Object.freeze(['marketing@bilthardusa.com','family@thevivatrees.com','marketing@weizeus.com']);
 function selectMailbox(value) {
   if(typeof value!=='string' || !value.trim()) throw Error('MAILBOX_REQUIRED');
   const input=value.trim().toLowerCase();
   if(input===MAILBOXES[0] || input.replace(/[\s_-]/g,'')==='bilthard') return MAILBOXES[0];
   if(input===MAILBOXES[1] || input==='vivatrees') return MAILBOXES[1];
+  if(input===MAILBOXES[2] || input==='weize') return MAILBOXES[2];
   throw Error('MAILBOX_NOT_ALLOWED');
 }
 function validateQuery(q) {

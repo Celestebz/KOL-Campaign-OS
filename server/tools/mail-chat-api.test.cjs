@@ -32,8 +32,8 @@ test('API requires an explicit mailbox and forwards each canonical selection sep
  const query={peer:'person@example.com',source:'imap',limit:1,offset:0};
  try{
   assert.equal((await post({subject:'owner',query})).status,400);
-  for(const mailbox of ['BILT HARD','Vivatrees']){const r=await post({subject:'owner',query:{...query,mailbox}});assert.equal(r.status,202);await r.json();await new Promise(r=>setImmediate(r));}
-  assert.deepEqual(seen,['marketing@bilthardusa.com','family@thevivatrees.com']);
-  assert.equal((await post({subject:'owner',query:{...query,mailbox:'WEIZE'}})).status,400);
+  for(const mailbox of ['BILT HARD','Vivatrees','WEIZE']){const r=await post({subject:'owner',query:{...query,mailbox}});assert.equal(r.status,202);await r.json();await new Promise(r=>setImmediate(r));}
+  assert.deepEqual(seen,['marketing@bilthardusa.com','family@thevivatrees.com','marketing@weizeus.com']);
+  assert.equal((await post({subject:'owner',query:{...query,mailbox:'all'}})).status,400);
  }finally{await new Promise(r=>server.close(r));}
 });
