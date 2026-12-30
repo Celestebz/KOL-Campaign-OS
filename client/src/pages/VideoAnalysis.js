@@ -29,6 +29,7 @@ import {
   SyncOutlined
 } from '@ant-design/icons';
 import axios from 'axios';
+import ContentRefresh from './ContentRefresh';
 
 const { TextArea } = Input;
 
@@ -367,6 +368,7 @@ const VideoAnalysis = () => {
         <p className="page-subtitle">仅分析已合作达人发布的视频，复盘真实合作效果并沉淀内容经验。</p>
       </div>
 
+      <ContentRefresh />
       <Row gutter={16} style={{ marginBottom: 16 }}>
         <Col span={6}><Card><Statistic title="视频总数" value={stats.total} /></Card></Col>
         <Col span={6}><Card><Statistic title="已抓取" value={stats.crawled} /></Card></Col>

@@ -471,61 +471,92 @@ router.post('/push', async (req, res) => {
   }
 });
 
+const { refresh } = require('../services/contentRefresh');
+const jobs = new Map();
+const locks = new Set();
+
+async function runContent(config, job, options = {}) {
+  const context = await getSheetContext(config);
+  const base = config.baseUrl + '/open-apis/sheets/';
+  const token = encodeURIComponent(context.spreadsheetToken);
+  const get = path => fetchJson(base + path, { headers: context.headers, signal: AbortSignal.timeout(30000) });
+  async function read(selected) {
+    const meta = await get('v3/spreadsheets/' + token + '/sheets/' + config.sheetId);
+    const grid = meta.data?.sheet?.grid_properties;
+    if (!grid?.row_count || !grid.column_count) throw Error('无法读取内容区大小');
+    const end = String.fromCharCode(64 + Math.min(grid.column_count, 26));
+    const result = [];
+    const pages = selected && new Set([0, ...selected.map(n => Math.floor((n - 1) / 1000))]);
+    for (let start = 1; start <= grid.row_count; start += 1000) {
+      if (pages && !pages.has((start - 1) / 1000)) continue;
+      const last = Math.min(start + 999, grid.row_count);
+      const range = config.sheetId + '!A' + start + ':' + end + last;
+      const data = await get('v2/spreadsheets/' + token + '/values/' + encodeURIComponent(range) + '?valueRenderOption=Formula');
+      const values = data.data?.valueRange?.values;
+      if (!Array.isArray(values)) throw Error('读取内容区失败');
+      values.forEach((row, i) => { result[start - 1 + i] = row; });
+    }
+    return result;
+  }
+  return refresh({
+    read, fetchStats: fetchContentStats, job, ...options,
+    write: updates => batchUpdate(config, context, updates.map(({cell, value}) => ({
+      range: config.sheetId + '!' + cell + ':' + cell, values: [[value]]
+    })))
+  });
+}
+
+function newJob() {
+  return { running: true, phase: '读取', done: 0, total: 0, updated: 0, failed: [], partial: [] };
+}
+
+router.get('/content-refresh', (req, res) => {
+  res.set('Cache-Control', 'no-store').json(jobs.get(requireCurrentUserId()) || { running: false });
+});
+
+router.post('/content-refresh', async (req, res) => {
+  const owner = requireCurrentUserId();
+  if (req.get('X-Content-Refresh') !== 'manual') return res.sendStatus(400);
+  let config;
+  try { config = await getConfig('content_area', 61); }
+  catch { return res.status(400).json({ error: '请先配置飞书普通表格连接' }); }
+  if (config.wikiNodeToken !== 'YkCTwvL28ipFLEkrDwJcSzs3npU') {
+    return res.status(400).json({ error: '当前账号未连接 BILTHARD 工具类达人汇总表' });
+  }
+  config.sheetId = '23RYqX';
+  if (locks.has(config.sheetId)) return res.status(409).json({ error: '内容区正在刷新，请稍后查看' });
+  locks.add(config.sheetId);
+  const job = newJob();
+  jobs.set(owner, job);
+  res.status(202).json(job);
+  runContent(config, job).then(() => { job.phase = '完成'; })
+    .catch(err => {
+      job.phase = '中断';
+      job.error = /^(内容区表头|表头已变化|抓取服务额度)/.test(err.message)
+        ? err.message : '请检查飞书权限、连接和工作表，已提交的批次可能已写入';
+    }).finally(() => {
+      job.running = false;
+      locks.delete(config.sheetId);
+    });
+});
+
+// Keep the existing selective/preview endpoint on the same header-safe writer.
 router.post('/content-stats', async (req, res) => {
+  let locked;
   try {
-    const campaignId = Number(req.body?.campaign_id) || 61;
-    const specificRows = Array.isArray(req.body?.rows) ? req.body.rows.map(Number).filter(Number.isFinite) : null;
-    const dryRun = req.body?.dry_run === true;
-    const force = req.body?.force === true;
-
-    const config = await getConfig('content_area', campaignId);
-    config.endColumn = 'I';
-    const context = await getSheetContext(config);
-    const rows = await readSheet(config, context);
-
-    const pending = [];
-    for (let i = 1; i < rows.length; i++) {
-      const rowNumber = i + 1;
-      if (specificRows && !specificRows.includes(rowNumber)) continue;
-      const row = [...(rows[i] || [])];
-      const link = parseCellText(row[4]);
-      if (!link) continue;
-      const views = parseCellText(row[6]);
-      const likes = parseCellText(row[7]);
-      if (!force && views) continue;
-      pending.push({ rowNumber, link, platform: parseCellText(row[0]), kolName: parseCellText(row[1]) });
-    }
-
-    if (dryRun) {
-      return res.json({ success: true, data: { scanned: rows.length - 1, pending: pending.length, items: pending } });
-    }
-
-    const results = [];
-    const updates = [];
-    for (const item of pending) {
-      try {
-        const stats = await fetchContentStats(item.link);
-        results.push({ row: item.rowNumber, link: item.link, kol_name: item.kolName, status: 'updated', stats });
-        updates.push({
-          range: `${config.sheetId}!F${item.rowNumber}:I${item.rowNumber}`,
-          values: [[stats.published_at, stats.play_count, stats.like_count, stats.comment_count]]
-        });
-      } catch (error) {
-        results.push({ row: item.rowNumber, link: item.link, kol_name: item.kolName, status: 'failed', error: error.message });
-      }
-    }
-
-    if (updates.length) await batchUpdate(config, context, updates);
-
-    res.json({ success: true, data: {
-      scanned: rows.length - 1,
-      pending: pending.length,
-      updated: results.filter((r) => r.status === 'updated').length,
-      failed: results.filter((r) => r.status === 'failed').length,
-      results
-    } });
-  } catch (error) {
-    res.status(400).json({ success: false, error: error.message });
+    const config = await getConfig('content_area', Number(req.body?.campaign_id) || 61);
+    if (locks.has(config.sheetId)) return res.sendStatus(409);
+    locked = config.sheetId;
+    locks.add(locked);
+    const data = await runContent(config, newJob(), {
+      rows: Array.isArray(req.body?.rows) ? req.body.rows.map(Number) : null,
+      dryRun: req.body?.dry_run === true, force: req.body?.force === true
+    });
+    res.json({ success: true, data: { ...data, running: false, failed: data.failed.length } });
+  } catch {
+    res.status(500).json({ success: false, error: '请检查内容区表头、连接和权限' });
+  } finally {
+    if (locked) locks.delete(locked);
   }
 });
 
