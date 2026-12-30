@@ -93,3 +93,12 @@ test('extracts platform metrics from the media itself', () => {
   assert.equal(parseStats('youtube', { viewCountInt: 201 }).play_count, 201);
   assert.equal(parseStats('tiktok', { aweme_detail: { statistics: { digg_count: 22 } } }).like_count, 22);
 });
+
+test('maintains numeric publication dates when refreshing Feishu date cells', async () => {
+  const input = row(link);
+  input[9] = 46385;
+  const { writes, opts } = setup(input);
+  opts.fetchStats = async () => ({ ...stats, published_at: '2026-12-29' });
+  await refresh(opts);
+  assert.deepEqual(writes[0], {cell: 'J2', value: 46385});
+});

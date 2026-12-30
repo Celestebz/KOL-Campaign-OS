@@ -90,7 +90,10 @@ async function refresh({ read, write, fetchStats, job, rows, force = true, dryRu
       values.forEach((v, i) => {
         const col = columns[i + 1];
         if (v == null || v === '' || cell(live[col]).startsWith('=')) return;
-        updates.push({ cell: String.fromCharCode(65 + col) + row, value: v });
+        // Preserve spreadsheet date arithmetic when a column already holds date serials.
+        const serial = i === 0 && typeof live[col] === 'number' && /^\d{4}-\d{2}-\d{2}$/.test(v)
+          ? Date.parse(v) / 86400000 + 25569 : NaN;
+        updates.push({ cell: String.fromCharCode(65 + col) + row, value: Number.isInteger(serial) ? serial : v });
       });
       if (updates.length === before) job.failed.push(row);
       else {

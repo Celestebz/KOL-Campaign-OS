@@ -647,6 +647,7 @@ async function checkPilot() {
     if (file !== connection.file) return;
     const { createHandler } = require('../services/sheetCommand');
     await createHandler(connection)();
+    console.info('[sheet-command] document matched and command checked');
   } catch {
     console.warn('[sheet-command] check failed');
   } finally {
