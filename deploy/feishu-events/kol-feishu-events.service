@@ -1,0 +1,22 @@
+[Unit]
+Description=KOL Feishu native event receiver
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=4
+
+[Service]
+DynamicUser=yes
+EnvironmentFile=/etc/kol-feishu-events/credentials
+WorkingDirectory=/opt/kol-feishu-events/current
+ExecStart=/usr/bin/node listener.cjs
+Restart=on-failure
+RestartSec=20
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
