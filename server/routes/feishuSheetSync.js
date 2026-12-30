@@ -525,20 +525,29 @@ router.post('/content-refresh', async (req, res) => {
   }
   config.sheetId = '23RYqX';
   if (locks.has(config.sheetId)) return res.status(409).json({ error: '内容区正在刷新，请稍后查看' });
-  locks.add(config.sheetId);
   const job = newJob();
-  jobs.set(owner, job);
   res.status(202).json(job);
-  runContent(config, job).then(() => { job.phase = '完成'; })
-    .catch(err => {
-      job.phase = '中断';
-      job.error = /^(内容区表头|表头已变化|抓取服务额度)/.test(err.message)
-        ? err.message : '请检查飞书权限、连接和工作表，已提交的批次可能已写入';
-    }).finally(() => {
-      job.running = false;
-      locks.delete(config.sheetId);
-    });
+  executeRefresh(owner, config, job).catch(() => {}); // recorded on the job
 });
+
+async function executeRefresh(owner, config, job = newJob()) {
+  if (locks.has(config.sheetId)) throw Error('已有任务运行中');
+  locks.add(config.sheetId);
+  jobs.set(owner, job);
+  try {
+    await runContent(config, job);
+    job.phase = '完成';
+    return job;
+  } catch (err) {
+    job.phase = '中断';
+    job.error = /^(内容区表头|表头已变化|抓取服务额度)/.test(err.message)
+      ? err.message : '请检查飞书权限、连接和工作表，已提交的批次可能已写入';
+    throw err;
+  } finally {
+    job.running = false;
+    locks.delete(config.sheetId);
+  }
+}
 
 // Keep the existing selective/preview endpoint on the same header-safe writer.
 router.post('/content-stats', async (req, res) => {
@@ -574,3 +583,92 @@ module.exports.batchUpdate = batchUpdate;
 module.exports.loadRows = loadRows;
 module.exports.loadRawCandidateRows = loadRawCandidateRows;
 module.exports.pushToSheet = pushToSheet;
+
+module.exports.pilotConnection = async function pilotConnection() {
+  const owner = requireCurrentUserId();
+  const config = await getConfig('content_area', 61);
+  if (config.wikiNodeToken !== 'YkCTwvL28ipFLEkrDwJcSzs3npU' ||
+      config.baseUrl !== 'https://open.feishu.cn') throw Error('目标表不匹配');
+  config.sheetId = '23RYqX';
+  const context = await getSheetContext(config);
+  const base = config.baseUrl + '/open-apis/sheets/v2/spreadsheets/' + encodeURIComponent(context.spreadsheetToken);
+  async function request(path, body) {
+    const response = await fetch(base + path, {
+      method: body ? 'POST' : 'GET',
+      headers: { ...context.headers, 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(15000)
+    });
+    const data = await response.json();
+    if (!response.ok || data.code !== 0) throw Error('飞书表格请求失败');
+    return data.data;
+  }
+  const range = address => config.sheetId + '!' + address;
+  async function read(address = 'S1:U1') {
+    const data = await request('/values/' + encodeURIComponent(range(address)) + '?valueRenderOption=Formula');
+    if (!Array.isArray(data?.valueRange?.values)) throw Error('读取失败');
+    return data.valueRange.values[0] || [];
+  }
+  const write = (address, values) => request('/values_batch_update', {
+    valueRanges: [{ range: range(address), values: [values] }]
+  });
+  return {
+    file: context.spreadsheetToken,
+    read,
+    update: (cmd, status) => write('T1:U1', [cmd, status]),
+    busy: () => locks.has(config.sheetId),
+    run: () => executeRefresh(owner, config),
+    async setup() {
+      const { LABEL, IDLE, START } = require('../services/sheetCommand');
+      const { layout } = require('../services/contentRefresh');
+      const header = await read('A1:U1');
+      if (String(layout(header)) !== '4,9,10,11,12' ||
+          header.slice(18, 21).some(v => v != null && v !== '')) throw Error('表头不匹配或区域已占用');
+      await request('/dataValidation', {
+        range: range('T1:T1'), dataValidationType: 'list',
+        dataValidation: { conditionValues: [IDLE, START], options: { multipleValues: false } }
+      });
+      await write('S1:U1', [LABEL, IDLE, '尚未刷新']);
+    }
+  };
+};
+
+// Single-document pilot. Coalesce edit bursts and recheck once after a running batch.
+let checking = false;
+let pendingFile;
+let retryTimer;
+async function checkPilot() {
+  if (checking || !pendingFile) return;
+  checking = true;
+  const file = pendingFile;
+  pendingFile = null;
+  try {
+    const connection = await module.exports.pilotConnection();
+    if (file !== connection.file) return;
+    const { createHandler } = require('../services/sheetCommand');
+    await createHandler(connection)();
+  } catch {
+    console.warn('[sheet-command] check failed');
+  } finally {
+    checking = false;
+    if (pendingFile) schedulePilot();
+  }
+}
+
+function schedulePilot() {
+  if (checking || retryTimer) return;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    require('../utils/requestContext').runWithUser({ id: 1 }, checkPilot);
+  }, 1200);
+}
+
+module.exports.receivePilotEvent = (req, res) => {
+  const key = process.env.KOL_SHEET_EVENT_KEY;
+  if (!key || !['127.0.0.1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress) ||
+      req.get('authorization') !== 'Bearer ' + key) return res.sendStatus(403);
+  if (typeof req.body?.file !== 'string' || !req.body.file) return res.sendStatus(400);
+  pendingFile = req.body.file;
+  schedulePilot();
+  res.sendStatus(202);
+};

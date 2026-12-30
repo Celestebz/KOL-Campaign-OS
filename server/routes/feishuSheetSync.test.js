@@ -116,3 +116,20 @@ test('buildPreview exposes the matched row needed by preview responses', () => {
 
   assert.equal(preview.plan[0].sheetRow, 2);
 });
+
+test('native edit endpoint rejects remote, unauthenticated and malformed signals', () => {
+  const { receivePilotEvent } = require('./feishuSheetSync');
+  const previous = process.env.KOL_SHEET_EVENT_KEY;
+  process.env.KOL_SHEET_EVENT_KEY = 'test-only';
+  try {
+    const res = { sendStatus: code => code };
+    const req = { socket: { remoteAddress: '203.0.113.8' }, get: () => 'Bearer test-only', body: {} };
+    assert.equal(receivePilotEvent(req, res), 403);
+    req.socket.remoteAddress = '127.0.0.1';
+    assert.equal(receivePilotEvent({ ...req, get: () => '' }, res), 403);
+    assert.equal(receivePilotEvent(req, res), 400);
+  } finally {
+    if (previous === undefined) delete process.env.KOL_SHEET_EVENT_KEY;
+    else process.env.KOL_SHEET_EVENT_KEY = previous;
+  }
+});
