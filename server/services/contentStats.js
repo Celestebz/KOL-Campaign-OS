@@ -29,18 +29,15 @@ function findFirst(obj, keys) {
 }
 
 function normalizeCount(v) {
-  if (v && typeof v === 'object' && 'count' in v) return Number(v.count) || 0;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : 0;
+  const raw = String(v?.count ?? v ?? '').trim().replace(/,/g, '');
+  return /^\d+$/.test(raw) && Number.isSafeInteger(Number(raw)) ? Number(raw) : null;
 }
 
 function normalizeDate(v) {
   if (!v) return '';
-  if (typeof v === 'number' && v > 1e8) return new Date(v * 1000).toISOString().slice(0, 10);
-  const s = String(v);
-  const d = new Date(s);
-  if (!isNaN(d.getTime())) return d.toISOString().slice(0, 10);
-  return s.slice(0, 10);
+  const raw = String(v).trim();
+  const date = new Date(/^\d{10}$/.test(raw) ? Number(raw) * 1000 : /^\d{13}$/.test(raw) ? Number(raw) : raw);
+  return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 10) : '';
 }
 
 async function getScrapeCreatorsSetting() {
@@ -59,8 +56,8 @@ const ENDPOINTS = {
 
 const FIELD_MAP = {
   play_count: ['video_play_count', 'play_count', 'playCount', 'view_count', 'video_view_count', 'videoViewCount', 'viewCountInt', 'views', 'viewCount'],
-  like_count: ['edge_media_preview_like', 'edge_liked_by', 'like_count', 'likeCount', 'likes', 'digg_count', 'diggCount', 'likeCountInt'],
-  comment_count: ['comment_count', 'commentCount', 'comments_count', 'commentCountInt'],
+  like_count: ['likeCountInt', 'edge_media_preview_like', 'edge_liked_by', 'like_count', 'likeCount', 'likes', 'digg_count', 'diggCount'],
+  comment_count: ['commentCountInt', 'comment_count', 'commentCount', 'comments_count', 'edge_media_to_comment'],
   published_at: ['taken_at_timestamp', 'taken_at', 'create_time', 'createTime', 'created_at', 'createdAt', 'publishDate', 'publishedTime', 'published_at']
 };
 
@@ -88,7 +85,7 @@ async function fetchContentStats(url) {
       const json = await res.json().catch(() => ({}));
       if (res.status === 402) throw Object.assign(new Error('ScrapeCreators 额度耗尽（402），请充值后重试'), { noRetry: true });
       if (res.status === 401) throw Object.assign(new Error('ScrapeCreators API Key 无效（401）'), { noRetry: true });
-      if (!res.ok) {
+      if (!res.ok || json.success === false) {
         lastError = new Error(`ScrapeCreators HTTP ${res.status}${json.message || json.error ? `: ${json.message || json.error}` : ''}`);
         continue;
       }

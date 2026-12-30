@@ -1,0 +1,75 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { refresh, layout } = require('./contentRefresh');
+
+const header = '达人名称 SKU 平台 内容类型 内容链接 内容状态 授权 可用时间段 授权范围 发布时间 播放量 点赞 评论 发货成本'.split(' ');
+const link = 'https://www.youtube.com/watch?v=ABCDEFGHIJK';
+const row = url => ['', '', '', '', url, '', '', '', '', '', 99, 4, 2, 32];
+const stats = { published_at: '2026-12-01', play_count: 100, like_count: 0, comment_count: 5 };
+function setup(...rows) {
+  const writes = [];
+  const calls = [];
+  const opts = {
+    job: { done: 0, updated: 0, failed: [], partial: [] },
+    read: async () => [header, ...rows],
+    write: async updates => writes.push(...updates),
+    fetchStats: async url => { calls.push(url); return stats; }
+  };
+  return { writes, calls, opts };
+}
+
+test('refreshes existing rows, resolving rich URLs and duplicates, only J-M', async () => {
+  const { writes, calls, opts } = setup(row([{ text: '打开', link }]), row(''), row('https://youtu.be/ABCDEFGHIJK'));
+  const job = await refresh(opts);
+  assert.equal(job.updated, 2);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(writes.map(w => w.cell), ['J2','K2','L2','M2','J4','K4','L4','M4']);
+  assert.equal(writes[2].value, 0);
+});
+
+test('skips moved links, invalid URLs and failed fetches', async () => {
+  const { writes, opts } = setup(row(link), row('https://youtube.com.example/watch?v=ABCDEFGHIJK'), row('https://instagram.com/p/test'));
+  const read = opts.read;
+  let moved = false;
+  opts.read = () => moved ? [header, row('changed')] : read();
+  opts.fetchStats = async url => {
+    if (url !== link) throw Error();
+    moved = true;
+    return stats;
+  };
+  assert.deepEqual((await refresh(opts)).failed, [2,3,4]);
+  assert.equal(writes.length, 0);
+});
+
+test('protects formulas and unavailable metrics', async () => {
+  const input = row(link);
+  input[10] = '=SUM(A1)';
+  const { writes, opts } = setup(input);
+  opts.fetchStats = async () => ({ ...stats, comment_count: null, published_at: '' });
+  assert.deepEqual((await refresh(opts)).partial, [2]);
+  assert.deepEqual(writes, [{ cell: 'L2', value: 0 }]);
+});
+
+test('ambiguous, missing or changed headers prevent writes', async () => {
+  assert.throws(() => layout([...header, '点赞量']));
+  assert.throws(() => layout([]));
+  const { opts, writes } = setup(row(link));
+  const read = opts.read;
+  opts.read = selected => selected ? [[...header].reverse()] : read();
+  await assert.rejects(refresh(opts), /表头已变化/);
+  assert.equal(writes.length, 0);
+});
+
+test('preview does not fetch, write or replace existing views in missing-only mode', async () => {
+  const { opts, calls, writes } = setup(row(link));
+  assert.equal((await refresh({...opts, dryRun: true, force: false})).pending, 0);
+  assert.equal((await refresh({...opts, dryRun: true})).pending, 1);
+  assert.equal(calls.length + writes.length, 0);
+});
+
+test('only counts acknowledged batches', async () => {
+  const { opts } = setup(...Array.from({length: 26}, () => row(link)));
+  opts.write = async updates => { if (updates.length !== 100) throw Error('write'); };
+  await assert.rejects(refresh(opts), /write/);
+  assert.equal(opts.job.updated, 25);
+});

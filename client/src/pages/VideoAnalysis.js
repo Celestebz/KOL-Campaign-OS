@@ -29,6 +29,7 @@ import {
   SyncOutlined
 } from '@ant-design/icons';
 import axios from 'axios';
+import ContentRefresh from './ContentRefresh';
 import VideoImportModal from './VideoImportModal';
 
 const { TextArea } = Input;
@@ -370,6 +371,7 @@ const VideoAnalysis = () => {
         <p className="page-subtitle">添加视频链接，抓取内容数据并进行 AI 分析。</p>
       </div>
 
+      <ContentRefresh />
       <Row gutter={16} style={{ marginBottom: 16 }}>
         <Col span={6}><Card><Statistic title="视频总数" value={stats.total} /></Card></Col>
         <Col span={6}><Card><Statistic title="已抓取" value={stats.crawled} /></Card></Col>
