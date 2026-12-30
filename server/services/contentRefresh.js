@@ -30,6 +30,7 @@ function videoKey(link) {
       : ['shorts','live','embed'].includes(path[0]) && path[1];
     if (id && /^[\w-]{11}$/.test(id)) return 'yt:' + id;
   }
+  if (host === 'facebook.com' && path[0] === 'reel' && /^\d+$/.test(path[1])) return 'fb:' + path[1];
   if (host === 'instagram.com' && ['reel','reels','p','tv'].includes(path[0]) && path[1]) return 'ig:' + path[1];
   if (host === 'tiktok.com' && path[1] === 'video' && path[2]) return 'tt:' + path[2];
   if (['vm.tiktok.com','vt.tiktok.com'].includes(host) || (host === 'tiktok.com' && path[0] === 't')) return host + url.pathname;

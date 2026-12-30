@@ -73,3 +73,23 @@ test('only counts acknowledged batches', async () => {
   await assert.rejects(refresh(opts), /write/);
   assert.equal(opts.job.updated, 25);
 });
+
+test('Facebook reel preserves missing views and excludes nested recommendations', () => {
+  const { videoKey } = require('./contentRefresh');
+  const { parseStats, detectPlatform } = require('./contentStats');
+  const link = 'https://www.facebook.com/reel/123456789/?ref=youtube.com';
+  assert.equal(videoKey(link), 'fb:123456789');
+  assert.equal(detectPlatform(link), 'facebook');
+  const data = { creation_time: '2025-09-18T06:30:18.000Z', view_count: null,
+    like_count: 0, comment_count: 12, other: { view_count: 100 } };
+  assert.deepEqual(parseStats('facebook', data), { platform: 'facebook', published_at: '2025-09-18',
+    play_count: null, like_count: 0, comment_count: 12 });
+});
+
+test('extracts platform metrics from the media itself', () => {
+  const { parseStats } = require('./contentStats');
+  assert.equal(parseStats('instagram', { data: { xdt_shortcode_media: {
+    edge_media_to_parent_comment: { count: 13 } } } }).comment_count, 13);
+  assert.equal(parseStats('youtube', { viewCountInt: 201 }).play_count, 201);
+  assert.equal(parseStats('tiktok', { aweme_detail: { statistics: { digg_count: 22 } } }).like_count, 22);
+});
