@@ -720,7 +720,7 @@ const Customers = () => {
   const activeSnapshot = platformSnapshots[activeSnapshotPlatform] || {};
   const snapshotScope = {
     youtube: '最近发布的10条YouTube长视频，不含Shorts和直播',
-    instagram: '最近发布的10条Instagram Reels；公开播放量仅含Instagram，不含Facebook联合播放',
+    instagram: '最近发布的10条Instagram Reels；平均/中位曝光仅统计数据源返回公开播放量的作品，不含Facebook联合播放',
     tiktok: '最近发布的10条TikTok公开视频，不含图文内容'
   }[activeSnapshotPlatform];
   const snapshotAccounts = new Set((drawerKol?.platform_accounts || []).map((item) => String(item.platform || '').toLowerCase()));
@@ -918,7 +918,7 @@ const Customers = () => {
                 children: <Table size="small" pagination={false} rowKey={(row) => row.youtube_video_id || row.platform_video_id} dataSource={activeSnapshot.videos || []} columns={[
                 { title: '视频', dataIndex: 'title', render: (value, row) => <a href={row.video_url} target="_blank" rel="noreferrer">{value || row.youtube_video_id || row.platform_video_id}</a> },
                 { title: '发布时间', dataIndex: 'published_at', width: 170 },
-                { title: '播放', dataIndex: 'play_count', width: 100 },
+                { title: '播放', dataIndex: 'play_count', width: 100, render: (value) => value ?? '-' },
                 { title: '点赞', dataIndex: 'like_count', width: 90 },
                 { title: '评论', dataIndex: 'comment_count', width: 90 }
                 ]} />

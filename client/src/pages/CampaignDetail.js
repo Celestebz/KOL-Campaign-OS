@@ -4,7 +4,7 @@ import { ArrowLeftOutlined, MailOutlined, ReloadOutlined } from '@ant-design/ico
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import axios from 'axios';
 import { getMainStatus } from './campaignKolStatus';
-import { bindReply, confirmReply, getCampaignReplies, getEmailRecords, getUnmatchedReplies } from './emailApi';
+import { bindReply, confirmReply } from './emailApi';
 import { subscribeCampaignProgressChanged } from './campaignProgressSync';
 import { deriveCampaignStage, deriveProgressText } from './campaignProgress';
 import { normalizeCampaignProductMaterial } from './campaignProductMaterial';
@@ -82,10 +82,10 @@ const CampaignDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const [detail, setDetail] = useState(null);
-  const [kols, setKols] = useState([]);
-  const [emailRecords, setEmailRecords] = useState([]);
-  const [replies, setReplies] = useState([]);
-  const [unmatchedReplies, setUnmatchedReplies] = useState([]);
+  const [kols] = useState([]);
+  const [emailRecords] = useState([]);
+  const [replies] = useState([]);
+  const [unmatchedReplies] = useState([]);
   const [progressSearch, setProgressSearch] = useState('');
   const [progressOutreach, setProgressOutreach] = useState();
   const [communicationFilter, setCommunicationFilter] = useState('all');
@@ -110,18 +110,8 @@ const CampaignDetail = () => {
     setError('');
     setNotFound(false);
     try {
-      const [detailRes, kolsRes, recordsData, replyRows, unmatchedRows] = await Promise.all([
-        axios.get(`/api/campaigns/${id}/detail`),
-        axios.get('/api/campaign-kols', { params: { campaign_id: id } }),
-        getEmailRecords(null, { campaign_id: id }).catch(() => null),
-        getCampaignReplies(id).catch(() => []),
-        getUnmatchedReplies().catch(() => [])
-      ]);
+      const detailRes = await axios.get(`/api/campaigns/${id}/detail`);
       setDetail(detailRes.data.data || null);
-      setKols(kolsRes.data.data || []);
-      setEmailRecords(recordsData?.records || (Array.isArray(recordsData) ? recordsData : []));
-      setReplies(replyRows || []);
-      setUnmatchedReplies(unmatchedRows || []);
     } catch (err) {
       if (err.response?.status === 404) {
         setNotFound(true);

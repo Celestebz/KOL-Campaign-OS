@@ -116,6 +116,11 @@ test('GET /api/videos returns finder evidence analysis as discovery scene fallba
     .query({ collaboration_only: 1 })
     .expect(200);
   assert.deepEqual(collaborationOnly.body.data, []);
+  await dbOperations.run('DELETE FROM finder_video_evidence WHERE video_source_id = ?', [video.id]);
+  await dbOperations.run('DELETE FROM video_ai_analysis_results WHERE video_source_id = ?', [video.id]);
+  const standalone = await supertest(app).get('/api/videos').query({ collaboration_only: 1 }).expect(200);
+  assert.equal(standalone.body.data.length, 1);
+  assert.equal(standalone.body.data[0].platform_video_id, 'dQw4w9WgXcQ');
 });
 
 test('cleanup videos database connection', async () => {
