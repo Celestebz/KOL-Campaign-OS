@@ -16,6 +16,7 @@ import {
 } from './settings/settingsContract';
 import { ProviderCard, ProviderDrawer } from './settings/SettingsProviderComponents';
 import FeishuSubtableMappings from './settings/feishuSubtableMappings';
+import SheetBrands from './settings/SheetBrands';
 import FeishuSheetMappings from './settings/FeishuSheetMappings';
 import { parseCampaignSubtableMap, serializeCampaignSubtableRows } from './settings/feishuSubtableMappingUtils';
 import './Settings.css';
@@ -380,6 +381,7 @@ const Settings = () => {
       <Form.Item label="KOL 合作" name={['settings', 'cloudStorage', 'feishu', 'sheet_cooperation_map']}>
         <FeishuSheetMappings campaigns={campaigns} loadError={campaignLoadError} emptyText="尚未配置普通表格 KOL 合作映射。" />
       </Form.Item>
+      <SheetBrands />
       <Divider orientation="left">飞书多维表格</Divider>
       <Row gutter={16}>
         <Col xs={24} md={8}><Form.Item label="多维表格 App ID" name={['settings', 'cloudStorage', 'feishu', 'app_id']}><Input placeholder="cli_xxx" /></Form.Item></Col>
