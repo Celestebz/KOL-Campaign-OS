@@ -50,15 +50,25 @@ function videoKey(link) {
 }
 
 const SELECT = '选择刷新';
-const checked = row => cell(row?.[21]) === '☑';
 
-async function refresh({ read, write, fetchStats, job, rows, mode, force = true, dryRun = false }) {
+
+async function refresh({ read, write, fetchStats, job, rows, mode, brand, force = true, dryRun = false }) {
   const initial = await read();
-  const columns = layout(initial[0]);
+  const updated = brand?.type === 'updated';
+  const mark = updated ? 19 : 21;
+  const checked = row => cell(row?.[mark]) === '☑' || (updated && row?.[mark] === true);
+  const columns = brand ? brand.columns : layout(initial[0]);
   const [source,,views] = columns;
   const selected = mode === 'selected';
   const missing = mode === 'missing' || !force;
   function validate(header) {
+    if (updated) {
+      const { mapping, controls } = require('./sheetBrands');
+      const live = mapping(header);
+      if (live.type !== brand.type || String(live.columns) !== String(columns) ||
+          controls.some((label,i) => cell(header[19+i]) !== label)) throw Error('表头已变化，已停止回填');
+      return;
+    }
     if (String(layout(header)) !== String(columns) ||
         (mode && (cell(header[21]) !== SELECT || String(columns) !== '4,9,10,11,12'))) {
       throw Error('表头已变化，已停止回填');
@@ -105,7 +115,7 @@ async function refresh({ read, write, fetchStats, job, rows, mode, force = true,
     const updates = [];
     let count = 0;
     for (const { row, link, key, marked } of batch) {
-      const values = stats.get(key);
+      const values = stats.get(key)?.slice();
       const live = current[row - 1];
       if (!values || cell(live?.[source], true) !== link || (selected && !checked(live)) ||
           (missing && cell(live?.[views]))) {
@@ -113,6 +123,14 @@ async function refresh({ read, write, fetchStats, job, rows, mode, force = true,
         continue;
       }
       const before = updates.length;
+      if (updated) {
+        // Update timestamp is local to the sheet. Never touch launch date or engagement.
+        const metrics = values.slice(1);
+        if (cell(live[columns[1]]).startsWith('=')) { job.failed.push(row); continue; }
+        const complete = metrics.every((value,i) => value != null && value !== '' &&
+          !cell(live[columns[i+2]]).startsWith('='));
+        values[0] = complete ? Math.floor((Date.now()+8*3600000)/86400000)+25569 : null;
+      }
       values.forEach((v, i) => {
         const col = columns[i + 1];
         if (v == null || v === '' || cell(live[col]).startsWith('=')) return;
@@ -144,7 +162,7 @@ async function refresh({ read, write, fetchStats, job, rows, mode, force = true,
           job.failed.push(row);
           continue;
         }
-        resets.push({ cell: 'V' + row, value: '☐' });
+        resets.push({ cell: (updated ? 'T' : 'V') + row, value: updated && live[mark] === true ? false : '☐' });
       }
       if (resets.length) await write(resets);
     }
@@ -152,4 +170,4 @@ async function refresh({ read, write, fetchStats, job, rows, mode, force = true,
   return job;
 }
 
-module.exports = { refresh, videoKey, layout, SELECT };
+module.exports = { refresh, videoKey, layout, SELECT, cell };

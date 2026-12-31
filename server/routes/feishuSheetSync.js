@@ -477,6 +477,7 @@ const locks = new Set();
 
 async function runContent(config, job, options = {}) {
   const context = await getSheetContext(config);
+  if (config.brand && context.spreadsheetToken !== config.brand.file) throw Error('目标已变化');
   const base = config.baseUrl + '/open-apis/sheets/';
   const token = encodeURIComponent(context.spreadsheetToken);
   const get = path => fetchJson(base + path, { headers: context.headers, signal: AbortSignal.timeout(30000) });
@@ -499,7 +500,7 @@ async function runContent(config, job, options = {}) {
     return result;
   }
   return refresh({
-    read, fetchStats: fetchContentStats, job, ...options,
+    read, fetchStats: fetchContentStats, job, brand:config.brand, ...options,
     write: updates => batchUpdate(config, context, updates.map(({cell, value}) => ({
       range: config.sheetId + '!' + cell + ':' + cell, values: [[value]]
     })))
@@ -533,7 +534,7 @@ router.post('/content-refresh', async (req, res) => {
 async function executeRefresh(owner, config, job = newJob(), mode) {
   if (locks.has(config.sheetId)) throw Error('已有任务运行中');
   locks.add(config.sheetId);
-  jobs.set(owner, job);
+  if(!config.brand)jobs.set(owner, job);
   try {
     await runContent(config, job, { mode });
     job.phase = '完成';
@@ -584,13 +585,116 @@ module.exports.loadRows = loadRows;
 module.exports.loadRawCandidateRows = loadRawCandidateRows;
 module.exports.pushToSheet = pushToSheet;
 
-module.exports.pilotConnection = async function pilotConnection() {
+const brands = require('../services/sheetBrands');
+const { createHandler, LABEL, IDLE, MODES } = require('../services/sheetCommand');
+const { cell } = require('../services/contentRefresh');
+const EVENT_AUTH = { app_id:process.env.FEISHU_EVENTS_ID, app_secret:process.env.FEISHU_EVENTS_SECRET };
+delete process.env.FEISHU_EVENTS_ID;
+delete process.env.FEISHU_EVENTS_SECRET;
+const BRAND_PROVIDER = 'cloud.content_sheet_registry';
+const admin = 1;
+async function registry() {
+  const row = await dbOperations.get('SELECT extra_config FROM api_settings WHERE owner_user_id=? AND provider=?',[admin,BRAND_PROVIDER]);
+  if (!row) return [];
+  const result=JSON.parse(row.extra_config);
+  if(!Array.isArray(result)) throw Error('配置读取失败');
+  return result;
+}
+async function saveRegistry(list) {
+  const data=JSON.stringify(list);
+  if(Buffer.byteLength(data)>60000) throw Error('表格数量已达上限');
+  await dbOperations.run(
+    "INSERT INTO api_settings (owner_user_id,provider,api_key,base_url,model,extra_config,updated_at) VALUES (?,?,'','','',?,CURRENT_TIMESTAMP) ON DUPLICATE KEY UPDATE extra_config=VALUES(extra_config),updated_at=CURRENT_TIMESTAMP",
+    [admin,BRAND_PROVIDER,data]);
+}
+async function resolveBrand(name,url) {
+  const info=brands.input(name,url);
+  const config=await getConfig('content_area',61);
+  if(config.baseUrl!=='https://open.feishu.cn') throw Error('普通表格地址异常');
+  const pilot=await module.exports.pilotConnection();
+  config.wikiNodeToken=info.wiki;
+  const context=await getSheetContext(config);
+  if(pilot.file===context.spreadsheetToken) throw Error('BILTHARD 已连接');
+  const api=config.baseUrl+'/open-apis/sheets/';
+  const file=encodeURIComponent(context.spreadsheetToken);
+  const get=path=>fetchJson(api+path,{headers:context.headers,signal:AbortSignal.timeout(15000)});
+  const sheets=await get('v3/spreadsheets/'+file+'/sheets/query');
+  const sheet=brands.resolveSheet(sheets.data.sheets,info.sheetId);
+  const grid=sheet.grid_properties;
+  if(!(grid?.column_count>=22 && grid.row_count>=2)) throw Error('请先将工作表扩展到 V 列');
+  const result=await get('v2/spreadsheets/'+file+'/values/'+sheet.sheet_id+'!A1:V1?valueRenderOption=Formula');
+  const header=result.data.valueRange.values[0];
+  return {...info, sheetId:sheet.sheet_id, file:context.spreadsheetToken, title:sheet.title,
+    ...brands.mapping(header),enabled:true};
+}
+let managing=false;
+async function register(name,url,expected) {
+  const list=await registry();
+  const b=await resolveBrand(name,url);
+  if(expected && expected!==b.sheetId)throw Error('目标已变化');
+  if([brands.PILOT,...list].some(item=>item.name.toLowerCase()===b.name.toLowerCase() ||
+      item.file===b.file || item.sheetId===b.sheetId))throw Error('品牌或文档已连接');
+  const conn=await module.exports.pilotConnection(b);
+  await brands.subscribe(b,EVENT_AUTH,fetchJson);
+  await conn.setup();
+  await conn.verifyControls();
+  await saveRegistry([...list,b]);
+  return b;
+}
+module.exports.registerBrand=register;
+module.exports.listBrands=registry;
+router.get('/brands',async(req,res)=>{
+  if(requireCurrentUserId()!==admin)return res.sendStatus(403);
+  try{res.set('Cache-Control','no-store').json([brands.PILOT,...await registry()].map(brands.view));}
+  catch{res.status(500).json({error:'无法读取品牌配置'});}
+});
+router.post('/brands',async(req,res)=>{
+  if(requireCurrentUserId()!==admin || req.get('X-Sheet-Management')!=='manual')return res.sendStatus(403);
+  if(managing)return res.status(409).json({error:'正在处理另一项配置'});
+  managing=true;
+  const { action,name,url,id }=req.body||{};
+  try{
+    if(action==='inspect')return res.json(brands.view(await resolveBrand(name,url)));
+    if(action==='connect' && id)return res.json(brands.view(await register(name,url,id)));
+    const list=await registry();
+    const b=[brands.PILOT,...list].find(x=>x.sheetId===id);
+    if(!b)return res.sendStatus(404);
+    const conn=await module.exports.pilotConnection(b.file?b:undefined);
+    if(action==='preview'){
+      await conn.verifyControls();
+      const results=[];
+      for(const [label,mode] of MODES){
+        const {pending,total}=await conn.preview(mode);
+        results.push({label,pending,total});
+      }
+      return res.json(results);
+    }
+    if(b.file && ['enable','disable'].includes(action)){
+      if(conn.busy())throw Error('任务进行中');
+      if(action==='enable')await conn.verifyControls();
+      b.enabled=action==='enable';
+      await saveRegistry(list);
+      return res.json(brands.view(b));
+    }
+    return res.sendStatus(400);
+  }catch(e){
+    const reason=/^(请填写品牌|请打开「|请先将|仅支持 |请检查 A|品牌或文档|BILTHARD 已|T–V |T 列|U\/V |操作格非|任务进行|控件表头|表头已|表头不|长连接订阅)/.test(e.message);
+    res.status(400).json({error:reason?e.message:'请核对两个应用的文档权限、表头和操作格是否待操作'});
+  }finally{managing=false;}
+});
+
+module.exports.pilotConnection = async function pilotConnection(brand) {
   const owner = requireCurrentUserId();
   const config = await getConfig('content_area', 61);
-  if (config.wikiNodeToken !== 'YkCTwvL28ipFLEkrDwJcSzs3npU' ||
+  if ((!brand && config.wikiNodeToken !== brands.PILOT.wiki) ||
       config.baseUrl !== 'https://open.feishu.cn') throw Error('目标表不匹配');
-  config.sheetId = '23RYqX';
+  if (brand) {
+    config.brand=brand;
+    config.wikiNodeToken=brand.wiki;
+  }
+  config.sheetId = brand?.sheetId || brands.PILOT.sheetId;
   const context = await getSheetContext(config);
+  if(brand && context.spreadsheetToken!==brand.file) throw Error('目标已变化');
   const base = config.baseUrl + '/open-apis/sheets/v2/spreadsheets/' + encodeURIComponent(context.spreadsheetToken);
   async function request(path, body) {
     const response = await fetch(base + path, {
@@ -612,6 +716,63 @@ module.exports.pilotConnection = async function pilotConnection() {
   const write = (address, values) => request('/values_batch_update', {
     valueRanges: [{ range: range(address), values: [values] }]
   });
+  if(brand?.type==='updated'){
+    const readControl=async()=>{
+      const header=await read('T1:V1');
+      if(brands.controls.some((v,i)=>cell(header[i])!==v))throw Error('控件表头异常');
+      const [command,status]=await read('U2:V2');
+      return [LABEL,command,status];
+    };
+    async function rules(address) {
+      const data=await request('/dataValidation?range='+encodeURIComponent(range(address))+'&dataValidationType=list');
+      return data?.dataValidations || [];
+    }
+    const list=(address,conditionValues)=>request('/dataValidation',{
+      range:range(address),dataValidationType:'list',
+      dataValidation:{conditionValues,options:{multipleValues:false}}
+    });
+    return {
+      file:context.spreadsheetToken,read:readControl,
+      update:(command,status)=>write('U2:V2',[command,status]),
+      busy:()=>locks.has(config.sheetId),
+      run:mode=>executeRefresh(owner,config,newJob(),mode),
+      preview:mode=>runContent(config,newJob(),{mode,dryRun:true}),
+      async verifyControls(){
+        if(cell((await readControl())[1])!==IDLE)throw Error('操作格非空闲');
+        for(const [address,options] of [['U2:U2',[IDLE,...MODES.keys()]],['T2:T2',['☑','☐']]]){
+          if(!(await rules(address)).some(r=>options.every(x=>r.conditionValues?.includes(x)))) throw Error('控件校验失败');
+        }
+      },
+      async setup(){
+        const meta=await fetchJson(base.replace('/v2/','/v3/')+'/sheets/'+config.sheetId,
+          {headers:context.headers,signal:AbortSignal.timeout(15000)});
+        const n=meta.data.sheet.grid_properties.row_count;
+        const header=await read('A1:V1');
+        if(String(brands.mapping(header).columns)!==String(brand.columns))throw Error('表头已变化');
+        const rows=[];
+        for(let i=2;i<=n;i+=1000){
+          const address='T'+i+':V'+Math.min(i+999,n);
+          const data=await request('/values/'+encodeURIComponent(range(address))+'?valueRenderOption=Formula');
+          if(!Array.isArray(data?.valueRange?.values))throw Error('读取失败');
+          data.valueRange.values.forEach((r,j)=>{rows[i-2+j]=r;});
+        }
+        const fresh=brands.validateArea(header,rows);
+        if(fresh)await write('T1:V1',brands.controls);
+        const marks=rows.map(r=>r?.[0]);
+        if(marks.length===n-1 && marks.every(x=>x===false)){
+          // Excel import left literal FALSE in the entire column. Replace only known placeholders.
+          for(let i=2;i<=n;i+=1000){
+            const end=Math.min(n,i+999);
+            await request('/values_batch_update',{valueRanges:[{range:range('T'+i+':T'+end),
+              values:Array.from({length:end-i+1},()=>['☐'])}]});
+          }
+        }
+        await list('T2:T'+n,['☑','☐']);
+        await list('U2:U2',[IDLE,...MODES.keys()]);
+        await write('U2:V2',[IDLE,'已连接 · 待操作']);
+      }
+    };
+  }
   return {
     file: context.spreadsheetToken,
     read,
@@ -620,7 +781,6 @@ module.exports.pilotConnection = async function pilotConnection() {
     run: mode => executeRefresh(owner, config, newJob(), mode),
     preview: mode => runContent(config, newJob(), { mode, dryRun: true }),
     async verifyControls() {
-      const { LABEL, IDLE, MODES } = require('../services/sheetCommand');
       const { SELECT } = require('../services/contentRefresh');
       const header = await read('S1:V1');
       if (header[0] !== LABEL || header[1] !== IDLE || header[3] !== SELECT) throw Error('控件表头异常');
@@ -630,7 +790,6 @@ module.exports.pilotConnection = async function pilotConnection() {
       }
     },
     async setup() {
-      const { LABEL, IDLE, MODES } = require('../services/sheetCommand');
       const { layout, SELECT } = require('../services/contentRefresh');
       const header = await read('A1:V1');
       const fresh = header.slice(18, 21).every(v => v == null || v === '');
@@ -660,43 +819,23 @@ module.exports.pilotConnection = async function pilotConnection() {
   };
 };
 
-// Single-document pilot. Coalesce edit bursts and recheck once after a running batch.
-let checking = false;
-let pendingFile;
-let retryTimer;
-async function checkPilot() {
-  if (checking || !pendingFile) return;
-  checking = true;
-  const file = pendingFile;
-  pendingFile = null;
-  try {
-    const connection = await module.exports.pilotConnection();
-    if (file !== connection.file) return;
-    const { createHandler } = require('../services/sheetCommand');
-    await createHandler(connection)();
-    console.info('[sheet-command] document matched and command checked');
-  } catch {
-    console.warn('[sheet-command] check failed');
-  } finally {
-    checking = false;
-    if (pendingFile) schedulePilot();
-  }
-}
-
-function schedulePilot() {
-  if (checking || retryTimer) return;
-  retryTimer = setTimeout(() => {
-    retryTimer = null;
-    require('../utils/requestContext').runWithUser({ id: 1 }, checkPilot);
-  }, 1200);
-}
+// Resolve by document before reading commands. Keep BILTHARD independent of new brand jobs.
+const enqueue=brands.queueByFile(file=>require('../utils/requestContext').runWithUser({id:admin},async()=>{
+  let b;
+  try { b=(await registry()).find(item=>item.file===file); }
+  catch { console.warn('[sheet-command] registry unavailable, checking pilot only'); }
+  if(b && !b.enabled)return;
+  const connection=await module.exports.pilotConnection(b);
+  if(file!==connection.file)return;
+  await createHandler(connection)();
+  console.info('[sheet-command] checked',b?.sheetId || brands.PILOT.sheetId);
+}));
 
 module.exports.receivePilotEvent = (req, res) => {
   const key = process.env.KOL_SHEET_EVENT_KEY;
   if (!key || !['127.0.0.1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress) ||
       req.get('authorization') !== 'Bearer ' + key) return res.sendStatus(403);
   if (typeof req.body?.file !== 'string' || !req.body.file) return res.sendStatus(400);
-  pendingFile = req.body.file;
-  schedulePilot();
+  enqueue(req.body.file);
   res.sendStatus(202);
 };
