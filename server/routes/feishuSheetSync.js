@@ -530,12 +530,12 @@ router.post('/content-refresh', async (req, res) => {
   executeRefresh(owner, config, job).catch(() => {}); // recorded on the job
 });
 
-async function executeRefresh(owner, config, job = newJob()) {
+async function executeRefresh(owner, config, job = newJob(), mode) {
   if (locks.has(config.sheetId)) throw Error('已有任务运行中');
   locks.add(config.sheetId);
   jobs.set(owner, job);
   try {
-    await runContent(config, job);
+    await runContent(config, job, { mode });
     job.phase = '完成';
     return job;
   } catch (err) {
@@ -600,7 +600,7 @@ module.exports.pilotConnection = async function pilotConnection() {
       signal: AbortSignal.timeout(15000)
     });
     const data = await response.json();
-    if (!response.ok || data.code !== 0) throw Error('飞书表格请求失败');
+    if (!response.ok || data.code !== 0) throw Error('飞书表格请求失败 ' + Number(data.code || response.status));
     return data.data;
   }
   const range = address => config.sheetId + '!' + address;
@@ -617,18 +617,45 @@ module.exports.pilotConnection = async function pilotConnection() {
     read,
     update: (cmd, status) => write('T1:U1', [cmd, status]),
     busy: () => locks.has(config.sheetId),
-    run: () => executeRefresh(owner, config),
+    run: mode => executeRefresh(owner, config, newJob(), mode),
+    preview: mode => runContent(config, newJob(), { mode, dryRun: true }),
+    async verifyControls() {
+      const { LABEL, IDLE, MODES } = require('../services/sheetCommand');
+      const { SELECT } = require('../services/contentRefresh');
+      const header = await read('S1:V1');
+      if (header[0] !== LABEL || header[1] !== IDLE || header[3] !== SELECT) throw Error('控件表头异常');
+      for (const [address, options] of [['T1:T1', [IDLE, ...MODES.keys()]], ['V2:V2', ['☑','☐']]]) {
+        const data = await request('/dataValidation?range=' + encodeURIComponent(range(address)) + '&dataValidationType=list');
+        if (!options.every(v => JSON.stringify(data).includes(v))) throw Error('控件校验失败 ' + address);
+      }
+    },
     async setup() {
-      const { LABEL, IDLE, START } = require('../services/sheetCommand');
-      const { layout } = require('../services/contentRefresh');
-      const header = await read('A1:U1');
+      const { LABEL, IDLE, MODES } = require('../services/sheetCommand');
+      const { layout, SELECT } = require('../services/contentRefresh');
+      const header = await read('A1:V1');
+      const fresh = header.slice(18, 21).every(v => v == null || v === '');
       if (String(layout(header)) !== '4,9,10,11,12' ||
-          header.slice(18, 21).some(v => v != null && v !== '')) throw Error('表头不匹配或区域已占用');
-      await request('/dataValidation', {
-        range: range('T1:T1'), dataValidationType: 'list',
-        dataValidation: { conditionValues: [IDLE, START], options: { multipleValues: false } }
+          (!fresh && (header[18] !== LABEL || header[19] !== IDLE)) ||
+          (header[21] != null && header[21] !== '' && header[21] !== SELECT)) throw Error('表头不匹配或区域已占用');
+      const meta = await fetchJson(base.replace('/v2/', '/v3/') + '/sheets/' + config.sheetId,
+        { headers: context.headers, signal: AbortSignal.timeout(15000) });
+      const grid = meta.data?.sheet?.grid_properties;
+      if (!(grid?.column_count >= 22 && grid.row_count >= 2)) throw Error('缺少选择列');
+      for (let i = 2; i <= grid.row_count; i += 1000) {
+        const address = 'V' + i + ':V' + Math.min(i + 999, grid.row_count);
+        const data = await request('/values/' + encodeURIComponent(range(address)) + '?valueRenderOption=Formula');
+        const values = data?.valueRange?.values;
+        if (!Array.isArray(values) || values.some(r => r?.[0] != null && r[0] !== '' &&
+            !(header[21] === SELECT && ['☑', '☐'].includes(r[0])))) throw Error('V列已占用');
+      }
+      const list = (address, conditionValues) => request('/dataValidation', {
+        range: range(address), dataValidationType: 'list',
+        dataValidation: { conditionValues, options: { multipleValues: false } }
       });
-      await write('S1:U1', [LABEL, IDLE, '尚未刷新']);
+      await list('V2:V' + grid.row_count, ['☑', '☐']);
+      await write('V1:V1', [SELECT]);
+      await list('T1:T1', [IDLE, ...MODES.keys()]);
+      if (fresh) await write('S1:U1', [LABEL, IDLE, '尚未刷新']);
     }
   };
 };
