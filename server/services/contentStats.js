@@ -1,3 +1,4 @@
+const { videoKey } = require('./contentRefresh');
 const { getSetting, providerKey, legacyKeysFor } = require('./aiClient');
 
 function detectPlatform(url) {
@@ -5,7 +6,7 @@ function detectPlatform(url) {
   try { host = new URL(url).hostname.replace(/^(www|m|music|vm|vt)\./, ''); }
   catch { return 'unknown'; }
   return ({ 'youtube.com': 'youtube', 'youtu.be': 'youtube', 'instagram.com': 'instagram',
-    'tiktok.com': 'tiktok', 'facebook.com': 'facebook' })[host] || 'unknown';
+    'tiktok.com': 'tiktok', 'facebook.com': 'facebook', 'web.facebook.com': 'facebook', 'fb.watch': 'facebook' })[host] || 'unknown';
 }
 
 function findFirst(obj, keys) {
@@ -49,6 +50,28 @@ const FIELD_MAP = {
   published_at: ['creation_time', 'taken_at_timestamp', 'taken_at', 'create_time', 'createTime', 'created_at', 'createdAt', 'publishDate', 'publishedTime', 'published_at']
 };
 
+// Resolve public shares without forwarding credentials, cookies or off-site redirects.
+async function resolveFacebook(link, request = fetch) {
+  if (!videoKey(link)?.startsWith('fb:short:')) return link;
+  const signal = AbortSignal.timeout(7000);
+  try {
+    let url = new URL(link);
+    url.protocol = 'https:';
+    for (let hop = 0; hop < 3; hop++) {
+      const response = await request(url.href, { redirect: 'manual', signal });
+      await response.body?.cancel();
+      const location = response.headers.get('location');
+      if (!location || response.status < 300 || response.status >= 400) break;
+      const next = new URL(location, url);
+      const key = videoKey(next.href);
+      if (next.protocol !== 'https:' || !key?.startsWith('fb:')) break;
+      if (!key.startsWith('fb:short:')) return next.href;
+      url = next;
+    }
+  } catch { /* The provider may still resolve the original share. */ }
+  return link;
+}
+
 async function fetchContentStats(url) {
   const platform = detectPlatform(url);
   if (!Object.hasOwn(ENDPOINTS, platform)) {
@@ -61,6 +84,7 @@ async function fetchContentStats(url) {
   const baseUrl = (setting.base_url || 'https://api.scrapecreators.com').replace(/\/+$/, '').replace(/\/v1$/, '');
   const headers = { 'x-api-key': setting.api_key, Authorization: `Bearer ${setting.api_key}` };
 
+  const target = platform === 'facebook' ? await resolveFacebook(url) : url;
   const endpoints = ENDPOINTS[platform];
   let data = null;
   let lastError = null;
@@ -69,7 +93,7 @@ async function fetchContentStats(url) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 30000);
     try {
-      const res = await fetch(`${baseUrl}${ep}?url=${encodeURIComponent(url)}`, { headers, signal: ctrl.signal });
+      const res = await fetch(`${baseUrl}${ep}?url=${encodeURIComponent(target)}`, { headers, signal: ctrl.signal });
       const json = await res.json().catch(() => ({}));
       if (res.status === 402) throw Object.assign(new Error('ScrapeCreators 额度耗尽（402），请充值后重试'), { noRetry: true });
       if (res.status === 401) throw Object.assign(new Error('ScrapeCreators API Key 无效（401）'), { noRetry: true });
@@ -105,4 +129,4 @@ function parseStats(platform, data) {
   };
 }
 
-module.exports = { detectPlatform, fetchContentStats, parseStats };
+module.exports = { resolveFacebook, detectPlatform, fetchContentStats, parseStats };

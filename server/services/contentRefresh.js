@@ -30,7 +30,19 @@ function videoKey(link) {
       : ['shorts','live','embed'].includes(path[0]) && path[1];
     if (id && /^[\w-]{11}$/.test(id)) return 'yt:' + id;
   }
-  if (host === 'facebook.com' && path[0] === 'reel' && /^\d+$/.test(path[1])) return 'fb:' + path[1];
+  if (['facebook.com','www.facebook.com','m.facebook.com','web.facebook.com','fb.watch','www.fb.watch'].includes(url.hostname)) {
+    const route = url.pathname.replace(/\/$/, '');
+    if (url.hostname.endsWith('fb.watch')) return /^\/[\w-]+$/.test(route) ? 'fb:short:' + route.slice(1) : null;
+    if (/^\/share\/[rvp]\/[\w-]+$/.test(route)) return 'fb:short:' + route;
+    if (route === '/watch' || route === '/video.php') {
+      const ids = url.searchParams.getAll('v');
+      return ids.length === 1 && /^\d+$/.test(ids[0]) ? 'fb:' + ids[0] : null;
+    }
+    const video = route.match(/^\/(?:reels?|(?:[\w.-]+\/)?videos(?:\/[\w.-]+)?)\/(\d+)$/);
+    if (video) return 'fb:' + video[1];
+    const post = route.match(/^\/[\w.-]+\/posts\/(\d+|pfbid[\w-]+)$/);
+    return post ? 'fb:post:' + post[1] : null;
+  }
   if (host === 'instagram.com' && ['reel','reels','p','tv'].includes(path[0]) && path[1]) return 'ig:' + path[1];
   if (host === 'tiktok.com' && path[1] === 'video' && path[2]) return 'tt:' + path[2];
   if (['vm.tiktok.com','vt.tiktok.com'].includes(host) || (host === 'tiktok.com' && path[0] === 't')) return host + url.pathname;

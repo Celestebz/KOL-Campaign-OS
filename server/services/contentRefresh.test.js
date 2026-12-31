@@ -165,3 +165,34 @@ test('all includes unchecked and blank selection fetches nothing', async () => {
   delete (await t.opts.read())[0][21];
   await assert.rejects(refresh(t.opts), /表头/);
 });
+
+test('Facebook videos, posts and shares have stable platform-scoped keys', () => {
+  const {videoKey} = require('./contentRefresh');
+  const {detectPlatform} = require('./contentStats');
+  for (const path of ['reel/123', 'user/videos/123/', 'videos/123','watch/?v=123','video.php?v=123']) {
+    assert.equal(videoKey('https://www.facebook.com/'+path), 'fb:123');
+  }
+  for (const path of ['share/v/AbCd/', 'share/r/abc', 'share/p/Xyz','user/posts/pfbid123']) {
+    const url = 'https://m.facebook.com/'+path;
+    assert.ok(videoKey(url)?.startsWith('fb:'));
+    assert.equal(videoKey(url+'?ref=x'),videoKey(url));
+  }
+  assert.equal(detectPlatform('https://fb.watch/AbC/'),'facebook');
+  for (const path of ['share/v/', 'share/v/a/x','watch?v=12&v=23','reel/13/comments','user']) {
+    assert.equal(videoKey('https://facebook.com/'+path), null);
+  }
+});
+
+test('share resolution follows only known Facebook video paths without credentials',async()=>{
+  const {resolveFacebook} = require('./contentStats');
+  const src = 'https://www.facebook.com/share/v/ABC/';
+  for (const location of ['https://example.com/reel/10','https://facebook.com.evil.test/reel/1','/login','/reel/15']) {
+    const calls=[];
+    const target=await resolveFacebook(src,async (url,opts)=>{
+      calls.push([url,opts.redirect,opts.headers]);
+      return new Response(null,{status:302,headers:{location}});
+    });
+    assert.equal(target,location==='/reel/15'?'https://www.facebook.com/reel/15':src);
+    assert.deepEqual(calls,[[src,'manual',undefined]]);
+  }
+});
