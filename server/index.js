@@ -53,6 +53,7 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 if (process.env.KOL_SHEET_EVENT_KEY) {
   app.post('/internal/feishu-edit', feishuSheetSyncRoutes.receivePilotEvent);
 }
+require('./services/googleSheetRefresh').install(app);
 app.use('/api/auth', createAuthRouter());
 app.use(authGuard);
 
