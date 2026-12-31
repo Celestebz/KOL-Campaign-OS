@@ -1,3 +1,8 @@
+function letter(i) {
+  if (!Number.isInteger(i) || i < 0) throw Error('无效列');
+  return (i >= 26 ? letter(Math.floor(i/26)-1) : '') + String.fromCharCode(65+i%26);
+}
+
 function cell(value, link = false) {
   const parts = Array.isArray(value) ? value : [value];
   if (link) {
@@ -55,18 +60,17 @@ const SELECT = '选择刷新';
 async function refresh({ read, write, fetchStats, job, rows, mode, brand, force = true, dryRun = false }) {
   const initial = await read();
   const updated = brand?.type === 'updated';
-  const mark = updated ? 19 : 21;
+  const locate = updated && require('./sheetBrands').locate;
+  const positions = updated && locate(initial[0]);
+  const mark = updated ? positions.mark : 21;
   const checked = row => cell(row?.[mark]) === '☑' || (updated && row?.[mark] === true);
-  const columns = brand ? brand.columns : layout(initial[0]);
+  const columns = updated ? positions.columns : brand ? brand.columns : layout(initial[0]);
   const [source,,views] = columns;
   const selected = mode === 'selected';
   const missing = mode === 'missing' || !force;
   function validate(header) {
     if (updated) {
-      const { mapping, controls } = require('./sheetBrands');
-      const live = mapping(header);
-      if (live.type !== brand.type || String(live.columns) !== String(columns) ||
-          controls.some((label,i) => cell(header[19+i]) !== label)) throw Error('表头已变化，已停止回填');
+      if (JSON.stringify(locate(header)) !== JSON.stringify(positions)) throw Error('表头已变化，已停止回填');
       return;
     }
     if (String(layout(header)) !== String(columns) ||
@@ -137,7 +141,7 @@ async function refresh({ read, write, fetchStats, job, rows, mode, brand, force 
         // Preserve spreadsheet date arithmetic when a column already holds date serials.
         const serial = i === 0 && typeof live[col] === 'number' && /^\d{4}-\d{2}-\d{2}$/.test(v)
           ? Date.parse(v) / 86400000 + 25569 : NaN;
-        updates.push({ cell: String.fromCharCode(65 + col) + row, value: Number.isInteger(serial) ? serial : v });
+        updates.push({ cell: letter(col) + row, value: Number.isInteger(serial) ? serial : v });
       });
       if (updates.length === before) job.failed.push(row);
       else {
@@ -162,7 +166,7 @@ async function refresh({ read, write, fetchStats, job, rows, mode, brand, force 
           job.failed.push(row);
           continue;
         }
-        resets.push({ cell: (updated ? 'T' : 'V') + row, value: updated && live[mark] === true ? false : '☐' });
+        resets.push({ cell: letter(mark) + row, value: updated && live[mark] === true ? false : '☐' });
       }
       if (resets.length) await write(resets);
     }
@@ -170,4 +174,4 @@ async function refresh({ read, write, fetchStats, job, rows, mode, brand, force 
   return job;
 }
 
-module.exports = { refresh, videoKey, layout, SELECT, cell };
+module.exports = { refresh, videoKey, layout, SELECT, cell, letter };
