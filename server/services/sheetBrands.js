@@ -1,8 +1,8 @@
 const { LABEL, IDLE } = require('./sheetCommand');
-const { SELECT, cell, layout } = require('./contentRefresh');
+const { SELECT, cell, layout, letter } = require('./contentRefresh');
 const PILOT = { name: 'BILTHARD', wiki: 'YkCTwvL28ipFLEkrDwJcSzs3npU', sheetId: '23RYqX',
   title: '内容区', columns: [4,9,10,11,12], type: 'published', enabled: true };
-const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
 const controls = [SELECT,LABEL,'刷新状态'];
 const api = 'https://open.feishu.cn/open-apis/';
 function input(name, url) {
@@ -25,18 +25,28 @@ function mapping(header) {
   }
   const columns=[/^(内容|视频)链接$/,/^成效更新日期$/,/^(浏览量|播放量)$/,/^点赞量?$/,/^评论量?$/].map(re=>{
     const matches=h.flatMap((v,i)=>re.test(v)?[i]:[]);
-    if(matches.length!==1 || matches[0]>=19) throw Error('请检查 A–S 列的链接、成效更新日期、浏览量、点赞和评论');
+    if(matches.length!==1) throw Error('请检查表头的链接、成效更新日期、浏览量、点赞和评论');
     return matches[0];
   });
   return { columns, type:'updated' };
 }
+function locate(header) {
+  const fields=mapping(header);
+  if(fields.type!=='updated') throw Error('成效更新日期缺失');
+  const [mark,command,status]=controls.map(label=>{
+    const hits=header.flatMap((x,i)=>cell(x).replace(/\s/g,'')===label?[i]:[]);
+    if(hits.length!==1)throw Error('控件表头缺失或重复');
+    return hits[0];
+  });
+  return {...fields,mark,command,status};
+}
 function view(b) {
-  const [link,date,...stats]=b.columns.map(i=>alphabet[i]);
+  const [link,date,...stats]=b.columns.map(letter);
   const updated=b.type==='updated';
   return { name:b.name, enabled:b.enabled, title:b.title, id:b.sheetId,
     url:'https://ecnquz8up1ik.feishu.cn/wiki/'+b.wiki+'?sheet='+b.sheetId,
     mapping:link+' 链接 → '+stats.join(' / ')+' · '+date+(updated?' 更新日期':' 发布时间'),
-    controls:updated?'T 勾选 · U2 操作 · V2 状态':'V 勾选 · T1 操作 · U1 状态' };
+    controls:updated?(b.command==null?'按表头定位':letter(b.mark)+' 勾选 · '+letter(b.command)+'2 操作 · '+letter(b.status)+'2 状态'):'V 勾选 · T1 操作 · U1 状态' };
 }
 function validateArea(header, rows) {
   const names=controls.map((_,i)=>cell(header[19+i]));
@@ -82,4 +92,4 @@ function queueByFile(check, delay=1200) {
     },delay);
   };
 }
-module.exports={PILOT,controls,input,resolveSheet,mapping,view,validateArea,subscribe,queueByFile};
+module.exports={locate,PILOT,controls,input,resolveSheet,mapping,view,validateArea,subscribe,queueByFile};

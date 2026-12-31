@@ -78,3 +78,20 @@ test('never subscribe to a mismatched document',async()=>{
   }));
   assert.equal(hits,2);
 });
+test('shifted controls, moved metrics and duplicate header safety', async()=>{
+  const h=header.slice(1), r=row('☑').slice(1);
+  const data=[h,r];
+  const opts={mode:'selected',brand,read:async()=>data,job:{updated:0,done:0,partial:[],failed:[]},
+    fetchStats:async()=>({play_count:20,like_count:2,comment_count:0}),
+    write:async changes=>changes.forEach(({cell,value})=>{r[cell.charCodeAt(0)-65]=value;})};
+  const {locate}=require('./sheetBrands');
+  assert.equal(locate(h).command,19);
+  assert.equal(locate(h).status,20);
+  assert.throws(()=>locate([...h,'刷新状态']));
+  await refresh(opts);
+  assert.equal(r[18],'☐');
+  assert.deepEqual(r.slice(10,13),[20,2,0]);
+  assert.equal(r[13],'=L2');
+  r[18]='☑';
+  await assert.rejects(refresh({...opts,fetchStats:async()=>{h.unshift('新增');return {};}}),/表头/);
+});

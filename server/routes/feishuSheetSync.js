@@ -471,7 +471,7 @@ router.post('/push', async (req, res) => {
   }
 });
 
-const { refresh } = require('../services/contentRefresh');
+const { refresh, letter } = require('../services/contentRefresh');
 const jobs = new Map();
 const locks = new Set();
 
@@ -485,7 +485,7 @@ async function runContent(config, job, options = {}) {
     const meta = await get('v3/spreadsheets/' + token + '/sheets/' + config.sheetId);
     const grid = meta.data?.sheet?.grid_properties;
     if (!grid?.row_count || !grid.column_count) throw Error('无法读取内容区大小');
-    const end = String.fromCharCode(64 + Math.min(grid.column_count, 26));
+    const end = letter((config.brand?.type==='updated'?grid.column_count:Math.min(grid.column_count,26))-1);
     const result = [];
     const pages = selected && new Set([0, ...selected.map(n => Math.floor((n - 1) / 1000))]);
     for (let start = 1; start <= grid.row_count; start += 1000) {
@@ -645,7 +645,11 @@ module.exports.registerBrand=register;
 module.exports.listBrands=registry;
 router.get('/brands',async(req,res)=>{
   if(requireCurrentUserId()!==admin)return res.sendStatus(403);
-  try{res.set('Cache-Control','no-store').json([brands.PILOT,...await registry()].map(brands.view));}
+  try{res.set('Cache-Control','no-store').json(await Promise.all([brands.PILOT,...await registry()].map(async b=>{
+    if(b.type!=='updated')return brands.view(b);
+    try {const c=await module.exports.pilotConnection(b);return brands.view({...b,...await c.positions()});}
+    catch {return {...brands.view(b),mapping:'请检查表头和文档权限'};}
+  })));}
   catch{res.status(500).json({error:'无法读取品牌配置'});}
 });
 router.post('/brands',async(req,res)=>{
@@ -717,12 +721,24 @@ module.exports.pilotConnection = async function pilotConnection(brand) {
     valueRanges: [{ range: range(address), values: [values] }]
   });
   if(brand?.type==='updated'){
+    async function positions(){
+      const meta=await fetchJson(base.replace('/v2/','/v3/')+'/sheets/'+config.sheetId,
+        {headers:context.headers,signal:AbortSignal.timeout(15000)});
+      const end=letter(meta.data.sheet.grid_properties.column_count-1);
+      return brands.locate(await read('A1:'+end+'1'));
+    }
+    const address=i=>letter(i)+'2:'+letter(i)+'2';
     const readControl=async()=>{
-      const header=await read('T1:V1');
-      if(brands.controls.some((v,i)=>cell(header[i])!==v))throw Error('控件表头异常');
-      const [command,status]=await read('U2:V2');
-      return [LABEL,command,status];
+      const p=await positions();
+      const [command]=await read(address(p.command));
+      return [LABEL,command];
     };
+    async function update(command,status){
+      const p=await positions();
+      await request('/values_batch_update',{valueRanges:[[p.command,command],[p.status,status]].map(([i,v])=>({
+        range:range(address(i)),values:[[v]]
+      }))});
+    }
     async function rules(address) {
       const data=await request('/dataValidation?range='+encodeURIComponent(range(address))+'&dataValidationType=list');
       return data?.dataValidations || [];
@@ -733,13 +749,14 @@ module.exports.pilotConnection = async function pilotConnection(brand) {
     });
     return {
       file:context.spreadsheetToken,read:readControl,
-      update:(command,status)=>write('U2:V2',[command,status]),
+      positions, update,
       busy:()=>locks.has(config.sheetId),
       run:mode=>executeRefresh(owner,config,newJob(),mode),
       preview:mode=>runContent(config,newJob(),{mode,dryRun:true}),
       async verifyControls(){
         if(cell((await readControl())[1])!==IDLE)throw Error('操作格非空闲');
-        for(const [address,options] of [['U2:U2',[IDLE,...MODES.keys()]],['T2:T2',['☑','☐']]]){
+        const p=await positions();
+        for(const [address,options] of [[letter(p.command)+'2:'+letter(p.command)+'2',[IDLE,...MODES.keys()]],[letter(p.mark)+'2:'+letter(p.mark)+'2',['☑','☐']]]){
           if(!(await rules(address)).some(r=>options.every(x=>r.conditionValues?.includes(x)))) throw Error('控件校验失败');
         }
       },
@@ -756,6 +773,7 @@ module.exports.pilotConnection = async function pilotConnection(brand) {
           if(!Array.isArray(data?.valueRange?.values))throw Error('读取失败');
           data.valueRange.values.forEach((r,j)=>{rows[i-2+j]=r;});
         }
+        if(brand.columns.some(i=>i>=19))throw Error('T–V 已被数据占用');
         const fresh=brands.validateArea(header,rows);
         if(fresh)await write('T1:V1',brands.controls);
         const marks=rows.map(r=>r?.[0]);
