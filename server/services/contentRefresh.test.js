@@ -102,3 +102,66 @@ test('maintains numeric publication dates when refreshing Feishu date cells', as
   await refresh(opts);
   assert.deepEqual(writes[0], {cell: 'J2', value: 46385});
 });
+
+function pilot(mode, ...data) {
+  const sheet = [header.slice(), ...data];
+  sheet[0][21] = '选择刷新';
+  const t = setup(...data);
+  t.opts.mode = mode;
+  t.opts.read = async () => sheet;
+  t.opts.write = async changes => {
+    for (const {cell, value} of changes) sheet[Number(cell.slice(1))-1][cell.charCodeAt(0)-65] = value;
+    t.writes.push(...changes);
+  };
+  return t;
+}
+
+test('selected only, duplicate link on unchecked row, failed selection retained', async () => {
+  const a = row(link), b = row(link), c = row('bad');
+  a[21] = c[21] = '☑';
+  const t = pilot('selected', a,b,c);
+  const job = await refresh(t.opts);
+  assert.deepEqual(job.failed, [4]);
+  assert.equal(a[21], '☐');
+  assert.equal(b[10], 99);
+  assert.equal(c[21], '☑');
+  assert.deepEqual(t.calls, [link]);
+});
+
+test('missing never overwrites zero, formula or concurrent edit', async () => {
+  const a = row(link), b = row(link), c = row(link);
+  a[10] = 0; b[10] = '=A3'; c[10] = '';
+  const t = pilot('missing', a,b,c);
+  t.opts.fetchStats = async () => { c[10] = 8; return stats; };
+  assert.equal((await refresh(t.opts)).pending, 1);
+  assert.deepEqual(t.writes, []);
+  c[10] = '';
+  await refresh(pilot('missing',a,b,c).opts);
+  assert.equal(c[10], 100);
+});
+
+test('partial, failed, unconfirmed and deselected rows never receive a reset', async () => {
+  for (const kind of ['partial','failed','lost','deselected']) {
+    const a = row(link);
+    a[21] = '☑';
+    const t = pilot('selected', a);
+    if (kind === 'lost') t.opts.write = async changes => t.writes.push(...changes);
+    t.opts.fetchStats = async () => {
+      if (kind === 'failed') throw Error();
+      if (kind === 'deselected') a[21] = '☐';
+      return kind === 'partial' ? {...stats, like_count:null} : stats;
+    };
+    await refresh(t.opts);
+    assert.ok(!t.writes.some(w => w.cell === 'V2'));
+    if (kind === 'deselected') assert.equal(t.writes.length,0);
+  }
+});
+
+test('all includes unchecked and blank selection fetches nothing', async () => {
+  const a = row(link);
+  assert.equal((await refresh(pilot('selected',a).opts)).total, 0);
+  assert.equal((await refresh(pilot('all',a).opts)).updated, 1);
+  const t = pilot('selected',a);
+  delete (await t.opts.read())[0][21];
+  await assert.rejects(refresh(t.opts), /表头/);
+});

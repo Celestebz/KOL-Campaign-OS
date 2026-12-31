@@ -65,3 +65,18 @@ test('failure status never leaks provider details or retries automatically', asy
   assert.match(f.cells[2], /中断/);
   assert.doesNotMatch(f.cells[2], /private/);
 });
+
+test('each command dispatches its own mode exactly once', async () => {
+  for (const [cmd, mode] of [[START,'all'],['刷新已勾选','selected'],['刷新未获取','missing']]) {
+    const calls = [];
+    const f = fixture({run: async value => {
+      calls.push(value);
+      return {pending:0, updated:0, failed:[], partial:[]};
+    }});
+    f.cells[1] = cmd;
+    await f.check();
+    await f.check();
+    assert.deepEqual(calls,[mode]);
+    assert.match(f.cells[2], /没有符合/);
+  }
+});

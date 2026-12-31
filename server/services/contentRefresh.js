@@ -37,18 +37,30 @@ function videoKey(link) {
   return null;
 }
 
-async function refresh({ read, write, fetchStats, job, rows, force = true, dryRun = false }) {
+const SELECT = '选择刷新';
+const checked = row => cell(row?.[21]) === '☑';
+
+async function refresh({ read, write, fetchStats, job, rows, mode, force = true, dryRun = false }) {
   const initial = await read();
   const columns = layout(initial[0]);
   const [source,,views] = columns;
+  const selected = mode === 'selected';
+  const missing = mode === 'missing' || !force;
+  function validate(header) {
+    if (String(layout(header)) !== String(columns) ||
+        (mode && (cell(header[21]) !== SELECT || String(columns) !== '4,9,10,11,12'))) {
+      throw Error('表头已变化，已停止回填');
+    }
+  }
+  validate(initial[0]);
   const items = [];
   const unique = new Map();
   initial.forEach((row, i) => {
-    if (!i || (rows && !rows.includes(i + 1)) || (!force && cell(row?.[views]))) return;
+    if (!i || (rows && !rows.includes(i + 1)) || (selected && !checked(row)) || (missing && cell(row?.[views]))) return;
     const link = cell(row?.[source], true);
-    if (!link) return;
+    if (!link && !selected) return;
     const key = videoKey(link);
-    items.push({ row: i + 1, link, key });
+    items.push({ row: i + 1, link, key, marked: mode && checked(row) });
     if (key) unique.set(key, link);
   });
   job.total = unique.size;
@@ -76,13 +88,15 @@ async function refresh({ read, write, fetchStats, job, rows, force = true, dryRu
   for (let offset = 0; offset < items.length; offset += 25) {
     const batch = items.slice(offset, offset + 25);
     const current = await read(batch.map(item => item.row));
-    if (String(layout(current[0])) !== String(columns)) throw Error('表头已变化，已停止回填');
+    validate(current[0]);
+    const clear = [];
     const updates = [];
     let count = 0;
-    for (const { row, link, key } of batch) {
+    for (const { row, link, key, marked } of batch) {
       const values = stats.get(key);
       const live = current[row - 1];
-      if (!values || cell(live?.[source], true) !== link) {
+      if (!values || cell(live?.[source], true) !== link || (selected && !checked(live)) ||
+          (missing && cell(live?.[views]))) {
         job.failed.push(row);
         continue;
       }
@@ -99,12 +113,31 @@ async function refresh({ read, write, fetchStats, job, rows, force = true, dryRu
       else {
         count++;
         if (updates.length - before < 4) job.partial.push(row);
+        else if (marked && checked(live)) clear.push({ row, link, expected: updates.slice(before) });
       }
     }
     if (updates.length) await write(updates);
     job.updated += count;
+    // Confirm all four values before acknowledging a selection in a separate write.
+    if (clear.length) {
+      const saved = await read(clear.map(item => item.row));
+      validate(saved[0]);
+      const resets = [];
+      for (const { row, link, expected } of clear) {
+        const live = saved[row - 1];
+        if (!checked(live)) continue;
+        if (cell(live[source], true) !== link ||
+            !expected.every(({ value }, i) => cell(live[columns[i + 1]]) === String(value))) {
+          job.updated--;
+          job.failed.push(row);
+          continue;
+        }
+        resets.push({ cell: 'V' + row, value: '☐' });
+      }
+      if (resets.length) await write(resets);
+    }
   }
   return job;
 }
 
-module.exports = { refresh, videoKey, layout };
+module.exports = { refresh, videoKey, layout, SELECT };
